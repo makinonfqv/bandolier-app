@@ -26,6 +26,7 @@ const SORTS = [
   ['mostTracks', 'Más pistas'],
   ['yearOldest', 'Año'],
   ['yearNewest', 'Año (más reciente)'],
+  ['rateHigh', 'Frecuencia de muestreo'],
 ];
 const RG_LABELS = { off: 'Desactivado', track: 'Por pista', album: 'Por álbum' };
 const TABS = [['albums', 'Álbumes'], ['artists', 'Artistas'], ['songs', 'Canciones'], ['folders', 'Carpetas'], ['playlists', 'Listas']];
@@ -79,6 +80,11 @@ function shortFormat(t) {
   return t.bitrate ? `${t.bitrate} kbps` : khz(t.sampleRate);
 }
 function fmtLabel(t) { return !t ? '' : t.codec === 'DSD' ? shortFormat(t) : `${t.codec} ${shortFormat(t)}`.trim(); }
+// Frecuencia de muestreo como categoría: "44,1 kHz", "96 kHz", "DSD64"...
+function rateLabel(t) {
+  if (!t || !t.sampleRate) return '';
+  return t.codec === 'DSD' ? `DSD${Math.round(t.sampleRate / 44100)}` : khz(t.sampleRate);
+}
 const isRadio = (t) => !!t && String(t.id).startsWith('radio:');
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
@@ -125,14 +131,14 @@ function indexLibrary() {
   const albums = new Map(), artists = new Map(), folders = new Map();
   for (const t of S.lib.tracks) {
     const ak = `${t.albumArtist.toLowerCase()}\u0001${t.album.toLowerCase()}`;
-    if (!albums.has(ak)) albums.set(ak, { key: ak, title: t.album, artist: t.albumArtist, year: null, cover: null, tracks: [] });
+    if (!albums.has(ak)) albums.set(ak, { key: ak, title: t.album, artist: t.albumArtist, year: null, cover: null, tracks: [], rates: new Set(), maxRate: 0 });
     const a = albums.get(ak);
     a.tracks.push(t);
     if (!a.cover && t.cover) a.cover = t.cover;
     if (t.year && (!a.year || t.year < a.year)) a.year = t.year;
 
     const rk = t.albumArtist.toLowerCase();
-    if (!artists.has(rk)) artists.set(rk, { key: rk, title: t.albumArtist, cover: null, tracks: [], albums: new Set() });
+    if (!artists.has(rk)) artists.set(rk, { key: rk, title: t.albumArtist, cover: null, tracks: [], albums: new Set(), rates: new Set(), maxRate: 0 });
     const r = artists.get(rk);
     r.tracks.push(t);
     r.albums.add(ak);
@@ -140,10 +146,12 @@ function indexLibrary() {
 
     if (!folders.has(t.folder)) {
       const name = t.folder.split(/[\\/]/).filter(Boolean).pop() || t.folder;
-      folders.set(t.folder, { key: t.folder, title: name, cover: null, tracks: [] });
+      folders.set(t.folder, { key: t.folder, title: name, cover: null, tracks: [], rates: new Set(), maxRate: 0 });
     }
     const f = folders.get(t.folder);
     f.tracks.push(t);
+    const rl = rateLabel(t);
+    for (const g of [a, r, f]) { if (rl) g.rates.add(rl); g.maxRate = Math.max(g.maxRate, t.sampleRate || 0); }
     if (!f.cover && t.cover) f.cover = t.cover;
   }
   const trackOrder = (x, y) => (x.discNumber || 1) - (y.discNumber || 1) || (x.trackNumber || 0) - (y.trackNumber || 0) || collator.compare(x.title, y.title);
@@ -170,6 +178,7 @@ function sortGroups(list) {
     case 'mostTracks': return list.sort((a, b) => b.tracks.length - a.tracks.length || title(a, b));
     case 'yearOldest': return list.sort(year(false));
     case 'yearNewest': return list.sort(year(true));
+    case 'rateHigh': return list.sort((a, b) => (b.maxRate || 0) - (a.maxRate || 0) || title(a, b));
     default: return list.sort(title);
   }
 }
@@ -182,6 +191,7 @@ function sortTracks(list) {
       const n = S.sort === 'yearNewest';
       return list.sort((a, b) => (a.year && b.year && a.year !== b.year) ? (n ? b.year - a.year : a.year - b.year) : (!a.year && b.year ? 1 : a.year && !b.year ? -1 : title(a, b)));
     }
+    case 'rateHigh': return list.sort((a, b) => (b.sampleRate || 0) - (a.sampleRate || 0) || (b.bitDepth || 0) - (a.bitDepth || 0) || title(a, b));
     default: return list.sort(title);
   }
 }
@@ -220,6 +230,7 @@ function header() {
       ${S.searchOpen ? `<div class="search">${icon('search')}<input id="search-input" placeholder="Buscar" value="${esc(S.search)}" spellcheck="false"><button data-act="search-close">${icon('x')}</button></div>`
         : `<button class="icon-btn" data-act="search-open" title="Buscar">${icon('search')}</button>`}
       <button class="icon-btn" data-act="queue" title="Cola">${icon('list')}</button>
+      <button class="icon-btn ${S.rateFilter ? 'on' : ''}" data-act="rate-menu" title="Filtrar por frecuencia de muestreo">${icon('wave')}</button>
       <button class="icon-btn" data-act="sort-menu" title="Ordenar">${icon('sort')}</button>
       <button class="icon-btn" data-act="lib-menu" title="Más">${icon('more')}</button>
     </div>
@@ -234,7 +245,7 @@ function renderLibrary() {
       <div>${S.scan ? 'Leyendo tus carpetas…' : 'Agrega una carpeta con tu música para empezar.'}</div>
       ${S.scan ? '' : `<button class="btn fill small" data-act="add-folder">${icon('plus')} Agregar carpeta</button>`}</div>`;
   } else if (S.tab === 'songs') {
-    const list = sortTracks(S.lib.tracks.filter((t) => matches(S.search, t.title, t.artist, t.album)));
+    const list = sortTracks(S.lib.tracks.filter((t) => matches(S.search, t.title, t.artist, t.album) && (!S.rateFilter || rateLabel(t) === S.rateFilter)));
     body = `<div class="grid-wrap"><div class="scroll" id="scroller">${songsTable(list, { art: true })}</div>${azIndex(list.map((t) => t.title))}</div>`;
   } else {
     let groups, cls = '', sub;
@@ -251,6 +262,12 @@ function renderLibrary() {
       groups = sortGroups(S.albums.filter((a) => matches(S.search, a.title, a.artist)));
       sub = (a) => esc(a.artist) + (S.sort.startsWith('year') && a.year ? ` · ${a.year}` : '');
     }
+    if (S.rateFilter) groups = groups.filter((g) => g.rates.has(S.rateFilter));
+    if (S.sort === 'rateHigh' || S.rateFilter) {
+      const base = sub;
+      const order = (x) => (x.startsWith('DSD') ? 1e7 : 0) + parseFloat(x.replace(',', '.'));
+      sub = (g) => `${base(g)} · <span class="tech">${[...g.rates].sort((x, y) => order(y) - order(x)).join(' · ')}</span>`;
+    }
     const type = S.tab === 'artists' ? 'artist' : S.tab === 'folders' ? 'folder' : 'album';
     body = groups.length
       ? `<div class="grid-wrap"><div class="scroll" id="scroller"><div class="grid">${groups.map((g, i) => `
@@ -262,7 +279,8 @@ function renderLibrary() {
       : `<div class="empty-lib"><div>${S.tab === 'playlists' ? 'Listas de reproducción: próximamente.' : 'Sin resultados.'}</div></div>`;
     S.visibleGroups = groups;
   }
-  return `<section class="page">${header()}${tabs}${body}</section>`;
+  const filterbar = S.rateFilter ? `<div class="filterbar"><button class="chip on" data-act="rate-clear">${icon('wave')} ${esc(S.rateFilter)} ${icon('x')}</button></div>` : '';
+  return `<section class="page">${header()}${tabs}${filterbar}${body}</section>`;
 }
 
 function azIndex(titles) {
@@ -365,6 +383,7 @@ function renderNowPlaying() {
         <div class="title ellipsis" id="np-title">${t ? esc(t.title) : 'Nada en reproducción'}</div>
         <div class="sub ellipsis">${t ? (isRadio(t) ? esc(st.streamTitle || t.artist) : `${esc(t.artist)} — ${esc(t.album)}`) : 'Elige un álbum para empezar'}</div>
         ${t ? `<div class="tech fmt">${esc(fmtLabel(t))}</div>` : ''}
+        ${t && S.byId.has(t.id) ? `<div class="np-links"><button class="chip" data-act="np-album">${icon('album')} Ver álbum</button><button class="chip" data-act="np-artist">${icon('person')} Ver artista</button></div>` : ''}
         <input type="range" class="seek" id="seek" min="0" max="${Math.max(dur, 0.001)}" step="0.1" value="${pos}" style="--p:${dur ? (pos / dur) * 100 : 0}%">
         <div class="times" style="width:100%"><span id="np-pos">${fmtTime(pos)}</span><span id="np-dur">${fmtTime(dur)}</span></div>
         <div class="np-controls">
@@ -773,6 +792,20 @@ const actions = {
   'set-eq': () => updateSettings({ eqEnabled: !S.settings.eqEnabled }),
   'eq-reset': () => updateSettings({ eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], preamp: 0, eqPreset: 'Plano' }),
   'overlay-close': closeOverlay,
+  'np-album': () => { const t = S.status?.track; if (t) go({ type: 'album', key: `${t.albumArtist.toLowerCase()}\u0001${t.album.toLowerCase()}` }); },
+  'np-artist': () => { const t = S.status?.track; if (t) go({ type: 'artist', key: t.albumArtist.toLowerCase() }); },
+  'rate-menu': (el) => {
+    const counts = new Map();
+    for (const a of S.albums) for (const r of a.rates) counts.set(r, (counts.get(r) || 0) + 1);
+    const order = (x) => (x.startsWith('DSD') ? 1e7 + parseFloat(x.slice(3)) : parseFloat(x.replace(',', '.')));
+    const labels = [...counts.keys()].sort((x, y) => order(x) - order(y));
+    showMenu(el, [
+      { label: 'Todas las frecuencias', sel: !S.rateFilter, run: () => { S.rateFilter = null; saveUi(); render(); } },
+      '-',
+      ...labels.map((l) => ({ label: `${l}  ·  ${counts.get(l)} ${counts.get(l) === 1 ? 'álbum' : 'álbumes'}`, sel: S.rateFilter === l, run: () => { S.rateFilter = l; S.route = null; saveUi(); render(); } })),
+    ]);
+  },
+  'rate-clear': () => { S.rateFilter = null; saveUi(); render(); },
   'net-section': (el) => {
     S.net.section = el.dataset.v; render();
     if (S.net.section === 'dlna' && !S.net.dlna.servers && !S.net.dlna.loading) actions['dlna-discover']();
@@ -882,7 +915,7 @@ async function addFolder() {
 }
 async function rescan() { await invoke('rescan'); S.scan = { done: 0, total: 0 }; render(); }
 
-function saveUi() { invoke('update_settings', { patch: { ui: { tab: S.tab, sort: S.sort } } }).then((s) => { S.settings = s; }); }
+function saveUi() { invoke('update_settings', { patch: { ui: { tab: S.tab, sort: S.sort, rateFilter: S.rateFilter || null } } }).then((s) => { S.settings = s; }); }
 
 // ------------------------------------------------------------------ estado en vivo
 
@@ -950,6 +983,7 @@ async function init() {
   const ui = S.settings.ui || {};
   if (ui.tab) S.tab = ui.tab;
   if (ui.sort) S.sort = ui.sort;
+  if (ui.rateFilter) S.rateFilter = ui.rateFilter;
   await loadLibrary();
   invoke('radio_favorites').then((f) => { S.net.favorites = f; });
   invoke('list_devices').then((d) => { S.devices = d; });

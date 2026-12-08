@@ -18,7 +18,8 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 
 | Área | Estado |
 |---|---|
-| Biblioteca | Carpetas, vistas por álbum, artista, canción y carpeta; índice A–Z; orden por título, artista, pistas y año; búsqueda |
+| Biblioteca | Carpetas, vistas por álbum, artista, canción y carpeta; índice A–Z; orden por título, artista, pistas, año y frecuencia de muestreo; filtro por frecuencia (44,1 kHz, 96 kHz, DSD64…); búsqueda |
+| Reproduciendo | Accesos «Ver álbum» y «Ver artista» |
 | Etiquetas | Limpia títulos "01 - Título" y números de pista repetidos (como en macOS) |
 | Formatos | FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, OGG Vorbis, Opus, DSD64–DSD512 (DSF y DFF sin comprimir) |
 | Hojas CUE | Un archivo de álbum completo con su `.cue` aparece como pistas separadas, con gapless exacto entre ellas |

@@ -1,6 +1,6 @@
 [package]
 name = "bandolier"
-version = "1.1.0"
+version = "1.1.1"
 description = "Bandolier HIFI Player para Linux y Windows"
 edition = "2021"
 license = "Propietaria"
