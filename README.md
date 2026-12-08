@@ -40,10 +40,12 @@ Requiere que en *Panel de sonido → Propiedades → Opciones avanzadas* esté p
 
 ## Compilar
 
-### Instaladores automáticos (Codeberg)
-Cada push a `main` ejecuta `.forgejo/workflows/build.yml` en los runners Linux de Codeberg y deja como artefacto:
-- `Bandolier HIFI Player_1.0.0_amd64.deb` y `.AppImage` (Ubuntu 22.04 o más nuevo)
-- `Bandolier HIFI Player_1.0.0_x64-setup.exe` (Windows 10/11, compilado de forma cruzada con `cargo-xwin`)
+### Instaladores automáticos (GitHub Actions)
+Cada push a `main` ejecuta `.github/workflows/build.yml` en máquinas Ubuntu 22.04 y Windows de GitHub y deja como artefactos:
+- `.deb` y `.AppImage` (Ubuntu 22.04 o más nuevo, x86_64)
+- `.msi` y `-setup.exe` (Windows 10/11, x64)
+
+Al subir una etiqueta `v*` (por ejemplo `v1.0.0`) se crea además un borrador de *release* con los instaladores.
 
 ### Ubuntu, a mano
 ```bash
