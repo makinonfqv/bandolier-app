@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod library;
+mod media;
 pub mod settings;
 
 use std::borrow::Cow;
@@ -271,6 +272,7 @@ pub fn run() {
                 data_dir,
                 scanning: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             });
+            media::start(app.handle());
             // Al abrir, busca cambios en segundo plano.
             if !app.state::<AppState>().library.lock().data.folders.is_empty() {
                 start_scan(app.handle());

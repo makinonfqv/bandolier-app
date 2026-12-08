@@ -30,6 +30,7 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 | EQ | 10 bandas (31 Hz – 16 kHz) + preamplificador, preajustes |
 | ReplayGain | Por pista o por álbum, con protección de picos |
 | Cola | Reproducir, a continuación, agregar, quitar, aleatorio, repetir todo/una |
+| Controles del sistema | Linux: MPRIS (teclas multimedia, menú de sonido de GNOME/KDE, auriculares Bluetooth). Windows: SMTC (teclas multimedia, panel de volumen, pantalla de bloqueo), con carátula, título y posición |
 | Teclado | Espacio (pausa), ←/→ (±10 s), Ctrl+←/→ (anterior/siguiente), Ctrl+F (buscar) |
 
 ### Bit-perfect en Linux
@@ -79,6 +80,7 @@ En Windows nativo también se genera el `.msi`.
 src-tauri/src
 ├── lib.rs              Comandos para la interfaz, escaneo, protocolo cover://
 ├── settings.rs         Ajustes persistentes
+├── media.rs            Controles multimedia del sistema (MPRIS / SMTC, con souvlaki)
 ├── library.rs          Escaneo, metadatos, carátulas en caché, normalización de etiquetas
 ├── library/cue.rs      Hojas CUE → pistas con inicio y fin
 ├── library/dsdmeta.rs  Propiedades DSD y etiquetas ID3v2 de DSF/DFF
@@ -92,5 +94,4 @@ ui/                     index.html, styles.css, app.js, icons.js
 ```
 
 ## Próximos pasos
-- Controles multimedia del sistema (MPRIS en Linux, SMTC en Windows).
 - Red: SMB, DLNA/UPnP, radios.

@@ -31,9 +31,11 @@ opus-decoder = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 alsa = "0.9"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+souvlaki = "0.9"
 wasapi = "0.15"
 
 # Solo para probar en macOS durante el desarrollo.
