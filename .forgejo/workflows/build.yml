@@ -1,0 +1,63 @@
+# Compila los instaladores en los runners Linux de Codeberg (Forgejo Actions):
+#  - Ubuntu: .deb y .AppImage (nativo)
+#  - Windows: instalador .exe (NSIS) por compilación cruzada con cargo-xwin
+# Se ejecuta en cada push a main, en etiquetas v* y a mano (workflow_dispatch).
+name: Instaladores
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  APPIMAGE_EXTRACT_AND_RUN: "1"
+  NO_STRIP: "true"
+
+jobs:
+  build:
+    runs-on: codeberg-medium
+    container:
+      image: ubuntu:22.04   # glibc 2.35: el AppImage funciona en Ubuntu 22.04 o más nuevo
+    steps:
+      - name: Dependencias del sistema
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl wget git file xz-utils build-essential pkg-config nodejs \
+            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev \
+            libasound2-dev nsis lld llvm clang
+
+      - uses: https://code.forgejo.org/actions/checkout@v4
+
+      - name: Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          . "$HOME/.cargo/env"
+          rustup target add x86_64-pc-windows-msvc
+          cargo install tauri-cli --version "^2" --locked
+          cargo install cargo-xwin --locked
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Linux (.deb y .AppImage)
+        working-directory: src-tauri
+        run: cargo tauri build --bundles deb,appimage
+
+      - name: Windows (.exe con NSIS)
+        working-directory: src-tauri
+        run: cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Reunir instaladores
+        run: |
+          mkdir -p dist
+          cp src-tauri/target/release/bundle/deb/*.deb dist/
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist/
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe dist/
+          ls -la dist
+
+      - uses: https://code.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: bandolier-instaladores
+          path: dist/
