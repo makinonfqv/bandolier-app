@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod library;
 mod media;
+pub mod net;
 pub mod settings;
 
 use std::borrow::Cow;
@@ -156,12 +157,15 @@ struct QueueView {
     ids: Vec<String>,
     current: Option<usize>,
     version: u64,
+    /// Pistas que no están en la biblioteca (radios, DLNA).
+    remote: Vec<Track>,
 }
 
 #[tauri::command]
 fn get_queue(state: State<'_, AppState>) -> QueueView {
     let q = state.player.queue.lock();
-    QueueView { ids: q.tracks.iter().map(|t| t.id.clone()).collect(), current: q.current, version: q.version }
+    let remote = q.tracks.iter().filter(|t| t.id.starts_with("radio:") || t.id.starts_with("upnp:")).cloned().collect();
+    QueueView { ids: q.tracks.iter().map(|t| t.id.clone()).collect(), current: q.current, version: q.version, remote }
 }
 
 #[tauri::command]
@@ -243,6 +247,79 @@ fn update_settings(state: State<'_, AppState>, patch: serde_json::Value) -> Resu
     Ok(new)
 }
 
+// ------------------------------------------------------------------ red
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// Reproduce pistas que no están en la biblioteca (DLNA).
+#[tauri::command]
+fn play_tracks(state: State<'_, AppState>, tracks: Vec<Track>, index: usize) {
+    if !tracks.is_empty() {
+        state.player.queue_op(QueueOp::Replace(tracks, index));
+    }
+}
+
+#[tauri::command]
+fn enqueue_tracks(state: State<'_, AppState>, tracks: Vec<Track>, next: bool) {
+    if !tracks.is_empty() {
+        state.player.queue_op(if next { QueueOp::InsertNext(tracks) } else { QueueOp::Append(tracks) });
+    }
+}
+
+#[tauri::command]
+async fn radio_search(query: String, tag: String, country: String) -> Result<Vec<net::radio::Station>, String> {
+    blocking(move || net::radio::search(&query, &tag, &country)).await
+}
+
+#[tauri::command]
+fn radio_play(state: State<'_, AppState>, stations: Vec<net::radio::Station>, index: usize) {
+    if let Some(st) = stations.get(index) {
+        net::radio::count_click(&st.uuid);
+    }
+    let tracks: Vec<Track> = stations.iter().map(net::radio::to_track).collect();
+    if !tracks.is_empty() {
+        state.player.queue_op(QueueOp::Replace(tracks, index));
+    }
+}
+
+#[tauri::command]
+fn radio_favorites(state: State<'_, AppState>) -> Vec<net::radio::Station> {
+    net::radio::load_favorites(&state.data_dir)
+}
+
+#[tauri::command]
+fn radio_set_favorites(state: State<'_, AppState>, list: Vec<net::radio::Station>) {
+    net::radio::save_favorites(&state.data_dir, &list);
+}
+
+#[tauri::command]
+async fn upnp_discover() -> Result<Vec<net::upnp::Server>, String> {
+    blocking(|| net::upnp::discover(std::time::Duration::from_secs(3))).await
+}
+
+#[tauri::command]
+async fn upnp_browse(control_url: String, id: String) -> Result<net::upnp::Listing, String> {
+    blocking(move || net::upnp::browse(&control_url, &id)).await
+}
+
+/// Conecta una carpeta compartida y la agrega a la biblioteca.
+#[tauri::command]
+async fn smb_connect(app: tauri::AppHandle, req: net::smb::SmbRequest) -> Result<String, String> {
+    let path = blocking(move || net::smb::connect(req)).await?;
+    {
+        let state = app.state::<AppState>();
+        let mut lib = state.library.lock();
+        if !lib.data.folders.contains(&path) {
+            lib.data.folders.push(path.clone());
+            lib.save();
+        }
+    }
+    start_scan(&app);
+    Ok(path)
+}
+
 #[tauri::command]
 fn list_devices() -> Vec<audio::output::DeviceInfo> {
     audio::output::list_devices()
@@ -313,6 +390,15 @@ pub fn run() {
             queue_clear,
             queue_jump,
             get_queue,
+            play_tracks,
+            enqueue_tracks,
+            radio_search,
+            radio_play,
+            radio_favorites,
+            radio_set_favorites,
+            upnp_discover,
+            upnp_browse,
+            smb_connect,
             toggle_pause,
             set_paused,
             stop,

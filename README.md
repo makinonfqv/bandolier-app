@@ -31,6 +31,9 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 | ReplayGain | Por pista o por álbum, con protección de picos |
 | Cola | Reproducir, a continuación, agregar, quitar, aleatorio, repetir todo/una |
 | Controles del sistema | Linux: MPRIS (teclas multimedia, menú de sonido de GNOME/KDE, auriculares Bluetooth). Windows: SMTC (teclas multimedia, panel de volumen, pantalla de bloqueo), con carátula, título y posición |
+| Red: radios | Directorio radio-browser.info (búsqueda, géneros, país), favoritas, título de la canción en curso (ICY). MP3, AAC, OGG y Opus |
+| Red: DLNA/UPnP | Descubre servidores (MinimServer, Plex, Jellyfin, NAS…), navega carpetas y reproduce con saltos (HTTP Range) |
+| Red: SMB | Conecta carpetas compartidas (`smb://servidor/recurso` o `\\servidor\recurso`) y las agrega a la biblioteca. Linux usa GVFS (`gio mount`); Windows, rutas UNC |
 | Teclado | Espacio (pausa), ←/→ (±10 s), Ctrl+←/→ (anterior/siguiente), Ctrl+F (buscar) |
 
 ### Bit-perfect en Linux
@@ -81,6 +84,10 @@ src-tauri/src
 ├── lib.rs              Comandos para la interfaz, escaneo, protocolo cover://
 ├── settings.rs         Ajustes persistentes
 ├── media.rs            Controles multimedia del sistema (MPRIS / SMTC, con souvlaki)
+├── net/http.rs         Lectura HTTP con saltos (Range) y metadatos ICY
+├── net/radio.rs        radio-browser.info y favoritas
+├── net/upnp.rs         SSDP + ContentDirectory (DIDL-Lite)
+├── net/smb.rs          Conexión de carpetas compartidas
 ├── library.rs          Escaneo, metadatos, carátulas en caché, normalización de etiquetas
 ├── library/cue.rs      Hojas CUE → pistas con inicio y fin
 ├── library/dsdmeta.rs  Propiedades DSD y etiquetas ID3v2 de DSF/DFF
@@ -94,4 +101,5 @@ ui/                     index.html, styles.css, app.js, icons.js
 ```
 
 ## Próximos pasos
-- Red: SMB, DLNA/UPnP, radios.
+- Listas de reproducción.
+- Radios HLS (.m3u8) y AAC HE (hoy el AAC se decodifica como AAC-LC).

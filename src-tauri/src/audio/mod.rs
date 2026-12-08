@@ -113,6 +113,8 @@ pub struct Snapshot {
     pub output: Option<OpenedInfo>,
     pub signal: Signal,
     pub error: Option<String>,
+    /// Radio: lo que está sonando según la emisora.
+    pub stream_title: Option<String>,
 }
 
 pub struct Player {
@@ -195,12 +197,12 @@ impl Player {
         while st.markers.len() > 1 && st.markers[1].at_frame <= consumed {
             st.markers.pop_front();
         }
-        let (index, position, dsd) = match st.markers.front() {
+        let (index, position, dsd, src_rate) = match st.markers.front() {
             Some(m) if st.state != PlayState::Stopped => {
                 let frames = consumed.saturating_sub(m.at_frame) + m.start_frame;
-                (Some(m.index), frames as f64 / m.rate.max(1) as f64, m.dsd)
+                (Some(m.index), frames as f64 / m.rate.max(1) as f64, m.dsd, Some(m.rate))
             }
-            _ => (None, 0.0, None),
+            _ => (None, 0.0, None, None),
         };
         let mut q = self.queue.lock();
         if index.is_some() {
@@ -209,7 +211,11 @@ impl Player {
         let shown = index.or(q.current);
         let track = shown.and_then(|i| q.tracks.get(i).cloned());
         let settings = self.settings.lock().clone();
-        let signal = compute_signal(track.as_ref(), st.output.as_ref(), &settings, st.state, dsd);
+        let signal = compute_signal(track.as_ref(), st.output.as_ref(), &settings, st.state, dsd, src_rate);
+        let stream_title = track
+            .as_ref()
+            .filter(|t| t.id.starts_with("radio:"))
+            .and_then(|_| crate::net::http::STREAM_TITLE.lock().ok().and_then(|g| g.clone()));
         Snapshot {
             state: st.state,
             index: shown,
@@ -223,11 +229,12 @@ impl Player {
             output: st.output.clone(),
             signal,
             error: st.error.clone(),
+            stream_title,
         }
     }
 }
 
-fn compute_signal(track: Option<&Track>, out: Option<&OpenedInfo>, s: &Settings, state: PlayState, dsd: Option<bool>) -> Signal {
+fn compute_signal(track: Option<&Track>, out: Option<&OpenedInfo>, s: &Settings, state: PlayState, dsd: Option<bool>, src_rate: Option<u32>) -> Signal {
     let (Some(t), Some(o)) = (track, out) else {
         return Signal { state: "idle", reasons: vec![] };
     };
@@ -241,7 +248,8 @@ fn compute_signal(track: Option<&Track>, out: Option<&OpenedInfo>, s: &Settings,
         Some(false) => reasons.push("DSD→PCM"),
         None => {}
     }
-    let resampled = o.os_resampling || (dsd.is_none() && o.rate != t.sample_rate);
+    let src_rate = src_rate.unwrap_or(t.sample_rate);
+    let resampled = o.os_resampling || (dsd.is_none() && o.rate != src_rate);
     if resampled {
         reasons.push("REMUESTREO");
     }
@@ -410,7 +418,7 @@ impl Engine {
     }
 
     fn open_dec(&self, track: &Track, allow_dop: bool) -> anyhow::Result<Decoder> {
-        let opts = OpenOpts { allow_dop: allow_dop && self.dop_allowed() };
+        let opts = OpenOpts { allow_dop: allow_dop && self.dop_allowed(), live: track.id.starts_with("radio:") };
         Decoder::open_range(Path::new(&track.path), track.start, track.end, opts)
     }
 

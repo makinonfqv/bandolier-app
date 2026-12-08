@@ -28,6 +28,8 @@ lofty = "0.21"
 ape-decoder = "0.3"
 wavicle = "0.2"
 opus-decoder = "0.1"
+ureq = "2"
+roxmltree = "0.21"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

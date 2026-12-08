@@ -50,12 +50,20 @@ const S = {
   queueOpen: false,
   seeking: false,
   scan: null,
+  net: {
+    section: 'radio',
+    radio: { query: '', tag: '', country: '', results: null, loading: false, label: '' },
+    favorites: [],
+    dlna: { servers: null, loading: false, stack: [], listing: null },
+    smb: { server: '', user: '', password: '', domain: '', busy: false, msg: '' },
+  },
 };
 
 // ------------------------------------------------------------------ formato
 
 function coverUrl(key) {
   if (!key) return null;
+  if (/^https?:\/\//.test(key)) return key;
   return S.platform === 'windows' ? `http://cover.localhost/${key}` : `cover://localhost/${key}`;
 }
 function khz(rate, unit = true) {
@@ -66,10 +74,12 @@ function khz(rate, unit = true) {
 function shortFormat(t) {
   if (!t) return '';
   if (t.codec === 'DSD') return `DSD${Math.round(t.sampleRate / 44100)}`;
+  if (!t.sampleRate) return t.bitrate ? `${t.bitrate} kbps` : '';
   if (t.lossless) return `${t.bitDepth || 16}/${khz(t.sampleRate, false)}`;
   return t.bitrate ? `${t.bitrate} kbps` : khz(t.sampleRate);
 }
-function fmtLabel(t) { return !t ? '' : t.codec === 'DSD' ? shortFormat(t) : `${t.codec} ${shortFormat(t)}`; }
+function fmtLabel(t) { return !t ? '' : t.codec === 'DSD' ? shortFormat(t) : `${t.codec} ${shortFormat(t)}`.trim(); }
+const isRadio = (t) => !!t && String(t.id).startsWith('radio:');
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -200,7 +210,7 @@ function render() {
 function renderNav() {
   const items = [['library', 'library', 'BIBLIOTECA'], ['sound', 'sliders', 'SONIDO'], ['network', 'antenna', 'RED'], ['settings', 'gear', 'AJUSTES']];
   $('#nav').innerHTML = items.map(([k, ic, label]) =>
-    `<button data-act="nav" data-v="${k}" class="${S.nav === k && !S.nowPlaying ? 'active' : ''} ${k === 'network' ? 'dim' : ''}">${icon(ic)}${label}</button>`).join('');
+    `<button data-act="nav" data-v="${k}" class="${S.nav === k && !S.nowPlaying ? 'active' : ''} ">${icon(ic)}${label}</button>`).join('');
 }
 
 function header() {
@@ -265,13 +275,13 @@ function songsTable(list, opts = {}) {
   const cur = S.status?.track?.id;
   return `<table class="tracks"><thead><tr>
       <th class="num">#</th><th>Título</th>${opts.art || opts.artist ? '<th>Artista</th>' : ''}<th class="fmt">Formato</th><th class="dur">Duración</th><th></th></tr></thead><tbody>
-    ${list.map((t, i) => `<tr class="row ${t.id === cur ? 'playing' : ''}" data-act="play-track" data-i="${i}" data-letter="${letterOf(t.title)}">
+    ${list.map((t, i) => `<tr class="row ${t.id === cur ? 'playing' : ''}" data-act="${opts.act || 'play-track'}" data-i="${i}" data-letter="${letterOf(t.title)}">
       <td class="num">${opts.art ? `<div class="mini-art">${artHtml(t.cover)}</div>` : (t.trackNumber || i + 1)}</td>
       <td class="title"><div class="ellipsis">${esc(t.title)}</div></td>
       ${opts.art || opts.artist ? `<td class="sub"><div class="ellipsis">${esc(t.artist)}${opts.art ? ` · ${esc(t.album)}` : ''}</div></td>` : ''}
       <td class="fmt tech" style="color:#bdbdbd">${esc(fmtLabel(t))}</td>
       <td class="dur">${fmtTime(t.duration)}</td>
-      <td class="more"><button class="icon-btn" data-act="track-menu" data-i="${i}">${icon('more')}</button></td></tr>`).join('')}
+      <td class="more"><button class="icon-btn" data-act="${opts.menu || 'track-menu'}" data-i="${i}">${icon('more')}</button></td></tr>`).join('')}
     </tbody></table>`;
 }
 
@@ -325,7 +335,7 @@ function renderMini() {
     <div class="art" data-act="open-np">${artHtml(t?.cover)}</div>
     <div class="text" data-act="open-np">
       <div class="t1 ellipsis">${t ? esc(t.title) : 'Nada en reproducción'}</div>
-      <div class="t2 ellipsis">${t ? `${esc(t.artist)} — ${esc(t.album)}` : 'Elige un álbum para empezar'}</div>
+      <div class="t2 ellipsis">${t ? (isRadio(t) ? esc(st.streamTitle || t.artist) : `${esc(t.artist)} — ${esc(t.album)}`) : 'Elige un álbum para empezar'}</div>
       ${t ? `<div class="tech sig ellipsis" style="color:${sig.cls === 'bitperfect' ? 'var(--accent)' : sig.cls === 'processed' || sig.cls === 'resampled' ? 'var(--warning)' : 'var(--text-2)'}">${esc(sig.text)}</div>` : ''}
     </div>
     <div class="controls">
@@ -353,7 +363,7 @@ function renderNowPlaying() {
       <div class="np-art">${artHtml(t?.cover)}</div>
       <div class="np-info">
         <div class="title ellipsis" id="np-title">${t ? esc(t.title) : 'Nada en reproducción'}</div>
-        <div class="sub ellipsis">${t ? `${esc(t.artist)} — ${esc(t.album)}` : 'Elige un álbum para empezar'}</div>
+        <div class="sub ellipsis">${t ? (isRadio(t) ? esc(st.streamTitle || t.artist) : `${esc(t.artist)} — ${esc(t.album)}`) : 'Elige un álbum para empezar'}</div>
         ${t ? `<div class="tech fmt">${esc(fmtLabel(t))}</div>` : ''}
         <input type="range" class="seek" id="seek" min="0" max="${Math.max(dur, 0.001)}" step="0.1" value="${pos}" style="--p:${dur ? (pos / dur) * 100 : 0}%">
         <div class="times" style="width:100%"><span id="np-pos">${fmtTime(pos)}</span><span id="np-dur">${fmtTime(dur)}</span></div>
@@ -487,10 +497,105 @@ function saveEqSoon() {
   }, 120);
 }
 
+const NET_SECTIONS = [['radio', 'Radios'], ['dlna', 'DLNA / UPnP'], ['smb', 'Carpetas compartidas']];
+const RADIO_CHIPS = [
+  ['Populares', {}], ['Chile', { country: 'CL' }], ['Jazz', { tag: 'jazz' }], ['Clásica', { tag: 'classical' }],
+  ['Rock', { tag: 'rock' }], ['Pop', { tag: 'pop' }], ['Electrónica', { tag: 'electronic' }], ['Lounge', { tag: 'lounge' }],
+  ['Noticias', { tag: 'news' }], ['FLAC', { tag: 'flac' }],
+];
+
 function renderNetwork() {
-  return `<section class="page"><div class="scroll"><h2 class="page-title">Red</h2><div class="soon">
-    <div class="big">${icon('antenna')}</div><h2>Próximamente</h2>
-    <p>Música desde tu red local y streaming: carpetas compartidas (SMB), servidores DLNA/UPnP y radios por Internet.</p></div></div></section>`;
+  const n = S.net;
+  const tabs = `<div class="tabs">${NET_SECTIONS.map(([k, l]) => `<button class="tab ${n.section === k ? 'active' : ''}" data-act="net-section" data-v="${k}">${l}</button>`).join('')}</div>`;
+  const body = n.section === 'radio' ? renderRadio() : n.section === 'dlna' ? renderDlna() : renderSmb();
+  return `<section class="page"><h2 class="page-title">Red</h2>${tabs}<div class="scroll net">${body}</div></section>`;
+}
+
+function stationRows(list, kind) {
+  const favs = new Set(S.net.favorites.map((f) => f.url));
+  const cur = S.status?.track;
+  return list.map((st, i) => `<div class="card-row click ${cur && cur.path === st.url ? 'playing' : ''}" data-act="radio-play" data-k="${kind}" data-i="${i}">
+      <div class="st-logo">${st.favicon ? `<img src="${esc(st.favicon)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{innerHTML:icon('radio')}))">` : icon('radio')}</div>
+      <div class="body"><div class="rt ellipsis">${esc(st.name)}</div><div class="rs ellipsis">${esc([st.country, st.tags.split(',').slice(0, 3).join(', ')].filter(Boolean).join(' · '))}</div></div>
+      <div class="val"><span class="tech">${esc([st.codec, st.bitrate ? `${st.bitrate} kbps` : ''].filter(Boolean).join(' '))}</span>
+      <button class="icon-btn fav ${favs.has(st.url) ? 'on' : ''}" data-act="radio-fav" data-k="${kind}" data-i="${i}" title="Favorita">${icon(favs.has(st.url) ? 'starFill' : 'star')}</button></div></div>`).join('');
+}
+
+function renderRadio() {
+  const r = S.net.radio;
+  const chips = RADIO_CHIPS.map(([l], i) => `<button class="chip ${r.label === l ? 'on' : ''}" data-act="radio-chip" data-i="${i}">${l}</button>`).join('');
+  const favs = S.net.favorites.length
+    ? `<div class="section-label">Favoritas</div><div class="card">${stationRows(S.net.favorites, 'fav')}</div>` : '';
+  let results = '';
+  if (r.loading) results = '<div class="net-empty">Buscando emisoras…</div>';
+  else if (r.results && !r.results.length) results = '<div class="net-empty">No se encontraron emisoras.</div>';
+  else if (r.results) results = `<div class="section-label">${esc(r.label || 'Resultados')}</div><div class="card">${stationRows(r.results, 'res')}</div>`;
+  return `<div class="net-wrap">
+    <div class="net-search">${icon('search')}<input id="radio-q" placeholder="Buscar emisora por nombre" value="${esc(r.query)}" spellcheck="false"></div>
+    <div class="chips">${chips}</div>
+    ${favs}${results}
+    <div class="net-note">Directorio comunitario <span class="tech">radio-browser.info</span>. Las radios pasan por el mismo camino de audio: se ve en la ruta de señal si el DAC recibe la frecuencia original.</div></div>`;
+}
+
+function renderDlna() {
+  const d = S.net.dlna;
+  if (d.stack.length) {
+    const top = d.stack[d.stack.length - 1];
+    const crumbs = d.stack.map((c) => esc(c.title)).join(' › ');
+    let body = '<div class="net-empty">Cargando…</div>';
+    if (d.listing && !d.loading) {
+      const conts = d.listing.containers.map((c, i) => row({ ico: 'folder', title: esc(c.title), sub: c.count != null ? `${c.count} elementos` : '', right: `<div class="val">${icon('chevronRight')}</div>`, act: `data-act="dlna-open" data-i="${i}"` })).join('');
+      const tracks = d.listing.tracks;
+      body = (conts ? `<div class="card">${conts}</div>` : '')
+        + (tracks.length ? `<div class="buttons" style="margin:0 0 18px"><button class="btn small fill" data-act="dlna-play-all">${icon('play')} Reproducir todo</button></div>${songsTable(tracks, { artist: true, act: 'dlna-play', menu: 'dlna-menu' })}` : '')
+        + (!conts && !tracks.length ? '<div class="net-empty">Carpeta vacía.</div>' : '');
+    }
+    return `<div class="net-wrap"><h3 class="crumbs"><button class="back icon-btn" data-act="dlna-back">${icon('chevronLeft')}</button><span class="ellipsis">${crumbs}</span></h3>${body}</div>`;
+  }
+  let list;
+  if (d.loading) list = '<div class="net-empty">Buscando servidores en la red local…</div>';
+  else if (!d.servers) list = '';
+  else if (!d.servers.length) list = '<div class="net-empty">No se encontraron servidores. Revisa que el servidor (MinimServer, Plex, Jellyfin, NAS…) esté encendido y en la misma red, y que el cortafuegos permita UDP 1900.</div>';
+  else list = `<div class="card">${d.servers.map((sv, i) => row({ ico: 'server', title: esc(sv.name), sub: esc(sv.location.replace(/^https?:\/\//, '').split('/')[0]), right: `<div class="val">${icon('chevronRight')}</div>`, act: `data-act="dlna-server" data-i="${i}"` })).join('')}</div>`;
+  return `<div class="net-wrap"><div class="buttons" style="margin-bottom:22px"><button class="btn small fill" data-act="dlna-discover">${icon('refresh')} Buscar servidores</button></div>${list}
+    <div class="net-note">Los archivos se reproducen tal como los entrega el servidor; si transcodifica, la ruta de señal lo mostrará con su formato real.</div></div>`;
+}
+
+function renderSmb() {
+  const m = S.net.smb;
+  const win = S.platform === 'windows';
+  const netFolders = S.lib.folders.filter((f) => f.startsWith('\\\\') || f.includes('/gvfs/smb-share:'));
+  const field = (id, label, ph, type = 'text') => `<label class="field"><span>${label}</span><input id="${id}" type="${type}" placeholder="${ph}" value="${esc(m[id.replace('smb-', '')])}" spellcheck="false" autocomplete="off"></label>`;
+  return `<div class="net-wrap"><div class="card form">
+      ${field('smb-server', 'Dirección', win ? '\\\\NAS\\Musica  o  smb://nas.local/Musica' : 'smb://nas.local/Musica')}
+      ${field('smb-user', 'Usuario', 'vacío = invitado')}
+      ${field('smb-password', 'Contraseña', '', 'password')}
+      ${field('smb-domain', 'Dominio', 'WORKGROUP (opcional)')}
+      <div class="buttons"><button class="btn small fill" data-act="smb-connect" ${m.busy ? 'disabled' : ''}>${icon('plus')} ${m.busy ? 'Conectando…' : 'Conectar y agregar a la biblioteca'}</button></div>
+      ${m.msg ? `<div class="net-msg">${esc(m.msg)}</div>` : ''}</div>
+    ${netFolders.length ? `<div class="section-label">En la biblioteca</div><div class="card">${netFolders.map((f) => row({ ico: 'server', title: esc(f.split(/[\\/]/).filter(Boolean).pop()), sub: esc(f) })).join('')}</div>` : ''}
+    <div class="net-note">${win ? 'Windows recuerda la conexión; la contraseña no se guarda en Bandolier.' : 'Se conecta con GVFS, igual que el gestor de archivos (la contraseña no se guarda en Bandolier). También puedes montar la carpeta desde Archivos y agregarla como carpeta normal.'}
+      La música compartida se indexa como el resto de la biblioteca.</div></div>`;
+}
+
+async function radioSearch(params, label) {
+  const r = S.net.radio;
+  Object.assign(r, { query: params.query || '', tag: params.tag || '', country: params.country || '', loading: true, label });
+  render();
+  try { r.results = await invoke('radio_search', { query: r.query, tag: r.tag, country: r.country }); }
+  catch (e) { r.results = []; toast(`No se pudo buscar: ${esc(e)}`, 4000); }
+  r.loading = false;
+  if (S.nav === 'network') render();
+}
+
+function stationList(kind) { return kind === 'fav' ? S.net.favorites : S.net.radio.results || []; }
+
+async function dlnaBrowse(entry) {
+  const d = S.net.dlna;
+  d.stack.push(entry); d.loading = true; d.listing = null; render();
+  try { d.listing = await invoke('upnp_browse', { controlUrl: entry.server.controlUrl, id: entry.id }); }
+  catch (e) { d.stack.pop(); toast(`El servidor no respondió: ${esc(e)}`, 4000); }
+  d.loading = false; render();
 }
 
 function renderSettings() {
@@ -608,7 +713,9 @@ function groupFromEl(el) {
 }
 
 const actions = {
-  nav: (el) => { S.nav = el.dataset.v; S.nowPlaying = false; S.volumeOpen = false; if (S.nav === 'library' && S.lastNav === 'library') S.route = null; S.lastNav = S.nav; render(); },
+  nav: (el) => {
+    if (el.dataset.v === 'network' && S.net.section === 'radio' && !S.net.radio.results && !S.net.radio.loading) setTimeout(() => radioSearch({}, 'Populares'));
+    S.nav = el.dataset.v; S.nowPlaying = false; S.volumeOpen = false; if (S.nav === 'library' && S.lastNav === 'library') S.route = null; S.lastNav = S.nav; render(); },
   tab: (el) => { if (el.dataset.v === 'playlists') return; S.tab = el.dataset.v; S.route = null; saveUi(); render(); },
   'search-open': () => { S.searchOpen = true; render(); },
   'search-close': () => { S.searchOpen = false; S.search = ''; render(); },
@@ -666,6 +773,58 @@ const actions = {
   'set-eq': () => updateSettings({ eqEnabled: !S.settings.eqEnabled }),
   'eq-reset': () => updateSettings({ eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], preamp: 0, eqPreset: 'Plano' }),
   'overlay-close': closeOverlay,
+  'net-section': (el) => {
+    S.net.section = el.dataset.v; render();
+    if (S.net.section === 'dlna' && !S.net.dlna.servers && !S.net.dlna.loading) actions['dlna-discover']();
+  },
+  'radio-chip': (el) => { const [l, p] = RADIO_CHIPS[+el.dataset.i]; radioSearch(p, l); },
+  'radio-play': (el) => { invoke('radio_play', { stations: stationList(el.dataset.k), index: +el.dataset.i }); },
+  'radio-fav': (el, e) => {
+    e.stopPropagation();
+    const st = stationList(el.dataset.k)[+el.dataset.i]; if (!st) return;
+    const f = S.net.favorites;
+    const at = f.findIndex((x) => x.url === st.url);
+    if (at >= 0) f.splice(at, 1); else f.push(st);
+    invoke('radio_set_favorites', { list: f });
+    render();
+  },
+  'dlna-discover': async () => {
+    const d = S.net.dlna; d.loading = true; d.stack = []; render();
+    try { d.servers = await invoke('upnp_discover'); } catch (e) { d.servers = []; toast(esc(e), 4000); }
+    d.loading = false; render();
+  },
+  'dlna-server': (el) => { const sv = S.net.dlna.servers[+el.dataset.i]; if (sv) dlnaBrowse({ server: sv, id: '0', title: sv.name }); },
+  'dlna-open': (el) => {
+    const d = S.net.dlna, top = d.stack[d.stack.length - 1], c = d.listing?.containers[+el.dataset.i];
+    if (c) dlnaBrowse({ server: top.server, id: c.id, title: c.title });
+  },
+  'dlna-back': () => {
+    const d = S.net.dlna; d.stack.pop();
+    if (d.stack.length) { const top = d.stack.pop(); dlnaBrowse(top); } else { d.listing = null; render(); }
+  },
+  'dlna-play': (el) => invoke('play_tracks', { tracks: S.net.dlna.listing.tracks, index: +el.dataset.i }),
+  'dlna-play-all': () => invoke('play_tracks', { tracks: S.net.dlna.listing.tracks, index: 0 }),
+  'dlna-menu': (el, e) => {
+    e.stopPropagation();
+    const t = S.net.dlna.listing.tracks[+el.dataset.i];
+    showMenu(el, [
+      { label: 'Reproducir a continuación', icon: 'playNext', run: () => invoke('enqueue_tracks', { tracks: [t], next: true }) },
+      { label: 'Agregar a la cola', icon: 'queueAdd', run: () => invoke('enqueue_tracks', { tracks: [t], next: false }) },
+    ]);
+  },
+  'smb-connect': async () => {
+    const m = S.net.smb;
+    for (const k of ['server', 'user', 'password', 'domain']) m[k] = $(`#smb-${k}`)?.value || '';
+    if (!m.server.trim()) { m.msg = 'Escribe la dirección de la carpeta compartida.'; render(); return; }
+    m.busy = true; m.msg = ''; render();
+    try {
+      const path = await invoke('smb_connect', { req: { server: m.server, user: m.user, password: m.password, domain: m.domain } });
+      m.msg = `Agregada: ${path}. Leyendo la música…`;
+      m.password = '';
+      S.lib.folders = [...new Set([...S.lib.folders, path])];
+    } catch (e) { m.msg = String(e); }
+    m.busy = false; render();
+  },
 };
 
 document.addEventListener('click', (e) => {
@@ -731,7 +890,7 @@ let lastKey = '';
 function refreshStatus() {
   return invoke('status').then((st) => {
     S.status = st;
-    const key = `${st.state}|${st.track?.id}|${st.shuffle}|${st.repeat}|${st.output?.rate}|${st.output?.bits}|${st.signal.state}|${st.signal.reasons.join()}|${st.error}`;
+    const key = `${st.state}|${st.track?.id}|${st.streamTitle}|${st.shuffle}|${st.repeat}|${st.output?.rate}|${st.output?.bits}|${st.signal.state}|${st.signal.reasons.join()}|${st.error}`;
     if (key !== lastKey) {
       const prevTrack = lastKey.split('|')[1];
       lastKey = key;
@@ -758,7 +917,10 @@ function refreshStatus() {
     else if (S.queueOpen && st.index !== S.queue.current) { S.queue.current = st.index; render(); }
   }).catch(() => {});
 }
-async function refreshQueue() { S.queue = await invoke('get_queue'); }
+async function refreshQueue() {
+  S.queue = await invoke('get_queue');
+  for (const t of S.queue.remote || []) S.byId.set(t.id, t);
+}
 
 let toastTimer;
 function toast(msg, ms = 2500) {
@@ -774,6 +936,13 @@ async function loadLibrary() {
   indexLibrary();
 }
 
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'radio-q') {
+    const q = e.target.value.trim();
+    radioSearch({ query: q }, q ? `«${q}»` : 'Populares');
+  }
+});
+
 async function init() {
   S.platform = await invoke('platform');
   document.body.dataset.platform = S.platform;
@@ -782,6 +951,7 @@ async function init() {
   if (ui.tab) S.tab = ui.tab;
   if (ui.sort) S.sort = ui.sort;
   await loadLibrary();
+  invoke('radio_favorites').then((f) => { S.net.favorites = f; });
   invoke('list_devices').then((d) => { S.devices = d; });
   if (await invoke('is_scanning')) S.scan = { done: 0, total: 0 };
   render();

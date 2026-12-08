@@ -25,11 +25,42 @@ use symphonia::core::probe::Hint;
 use symphonia::core::units::{Time, TimeBase};
 
 use super::dsd::DsdSource;
+use crate::net::http::{is_remote, HttpSource};
 
 #[derive(Clone, Copy, Default)]
 pub struct OpenOpts {
     /// Entregar DSD como DoP (solo con salida exclusiva y sin procesamiento).
     pub allow_dop: bool,
+    /// Radio por Internet: flujo continuo, sin saltos.
+    pub live: bool,
+}
+
+/// Archivo local o recurso HTTP.
+pub trait ReadSeek: Read + Seek + Send {}
+impl<T: Read + Seek + Send> ReadSeek for T {}
+
+pub(crate) enum Input {
+    File(File),
+    Http(HttpSource),
+}
+
+impl Input {
+    fn open(path: &Path, live: bool) -> Result<(Self, String)> {
+        let p = path.to_string_lossy();
+        if is_remote(&p) {
+            let h = HttpSource::open(&p, live)?;
+            let ext = h.ext();
+            Ok((Input::Http(h), ext))
+        } else {
+            Ok((Input::File(File::open(path)?), ext_of(path)))
+        }
+    }
+    fn boxed(self) -> Box<dyn ReadSeek> {
+        match self {
+            Input::File(f) => Box::new(f),
+            Input::Http(h) => Box::new(h),
+        }
+    }
 }
 
 /// Una fuente concreta de muestras.
@@ -65,25 +96,25 @@ impl Decoder {
 
     /// Abre `path`, limitado al rango `[start, end)` en segundos (pistas CUE).
     pub fn open_range(path: &Path, start: Option<f64>, end: Option<f64>, opts: OpenOpts) -> Result<Self> {
-        let ext = ext_of(path);
+        let (input, ext) = Input::open(path, opts.live)?;
         let (inner, rate, channels, bits, dop, dsd_pcm): (Box<dyn Source>, u32, usize, u32, bool, bool) = match ext.as_str() {
             "ape" => {
-                let s = ApeSource::open(path)?;
+                let s = ApeSource::open(input.boxed())?;
                 let (r, c, b) = (s.rate, s.channels, s.bits);
                 (Box::new(s), r, c, b, false, false)
             }
             "wv" => {
-                let s = WvSource::open(path)?;
+                let s = WvSource::open(input.boxed())?;
                 let (r, c, b) = (s.rate, s.channels, s.bits);
                 (Box::new(s), r, c, b, false, false)
             }
             "dsf" | "dff" => {
-                let s = DsdSource::open(path, opts.allow_dop)?;
+                let s = DsdSource::open(input.boxed(), opts.allow_dop)?;
                 let (r, c, b, d) = (s.out_rate, s.channels, s.out_bits, s.dop);
                 (Box::new(s), r, c, b, d, !d)
             }
             _ => {
-                let s = SymSource::open(path)?;
+                let s = SymSource::open(input, &ext)?;
                 let (r, c, b) = (s.rate, s.channels, s.bits);
                 (Box::new(s), r, c, b, false, false)
             }
@@ -150,12 +181,16 @@ struct SymSource {
 }
 
 impl SymSource {
-    fn open(path: &Path) -> Result<Self> {
-        let file = File::open(path)?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    fn open(input: Input, ext: &str) -> Result<Self> {
+        let src: Box<dyn symphonia::core::io::MediaSource> = match input {
+            Input::File(f) => Box::new(f),
+            Input::Http(h) => Box::new(h),
+        };
+        let mss = MediaSourceStream::new(src, Default::default());
         let mut hint = Hint::new();
-        let ext = ext_of(path);
-        hint.with_extension(if ext == "opus" { "ogg" } else { &ext });
+        if !ext.is_empty() {
+            hint.with_extension(if ext == "opus" { "ogg" } else { ext });
+        }
         let fmt_opts = FormatOptions { enable_gapless: true, ..Default::default() };
         let probed = symphonia::default::get_probe().format(&hint, mss, &fmt_opts, &MetadataOptions::default())?;
         let format = probed.format;
@@ -282,7 +317,7 @@ impl Source for SymSource {
 // ------------------------------------------------------------------ APE
 
 struct ApeSource {
-    dec: ape_decoder::ApeDecoder<BufReader<File>>,
+    dec: ape_decoder::ApeDecoder<BufReader<Box<dyn ReadSeek>>>,
     next_frame: u32,
     skip: usize,
     rate: u32,
@@ -293,8 +328,8 @@ struct ApeSource {
 }
 
 impl ApeSource {
-    fn open(path: &Path) -> Result<Self> {
-        let dec = ape_decoder::ApeDecoder::new(BufReader::new(File::open(path)?)).map_err(|e| anyhow!("APE: {e:?}"))?;
+    fn open(input: Box<dyn ReadSeek>) -> Result<Self> {
+        let dec = ape_decoder::ApeDecoder::new(BufReader::new(input)).map_err(|e| anyhow!("APE: {e:?}"))?;
         let info = dec.info().clone();
         Ok(ApeSource {
             rate: info.sample_rate,
@@ -353,7 +388,7 @@ impl Source for ApeSource {
 // ------------------------------------------------------------------ WavPack
 
 struct WvSource {
-    file: BufReader<File>,
+    file: BufReader<Box<dyn ReadSeek>>,
     rate: u32,
     channels: usize,
     bits: u32,
@@ -363,7 +398,7 @@ struct WvSource {
 }
 
 /// Lee el siguiente bloque WavPack: (bytes, índice del primer fotograma, fotogramas).
-fn read_wv_block(f: &mut BufReader<File>) -> Result<Option<(Vec<u8>, u64, u32)>> {
+fn read_wv_block(f: &mut BufReader<Box<dyn ReadSeek>>) -> Result<Option<(Vec<u8>, u64, u32)>> {
     let mut head = [0u8; 32];
     match f.read_exact(&mut head) {
         Ok(()) => {}
@@ -381,8 +416,8 @@ fn read_wv_block(f: &mut BufReader<File>) -> Result<Option<(Vec<u8>, u64, u32)>>
 }
 
 impl WvSource {
-    fn open(path: &Path) -> Result<Self> {
-        let mut file = BufReader::new(File::open(path)?);
+    fn open(input: Box<dyn ReadSeek>) -> Result<Self> {
+        let mut file = BufReader::new(input);
         loop {
             let Some((block, _, n)) = read_wv_block(&mut file)? else { bail!("WavPack sin audio") };
             if n == 0 {
@@ -439,14 +474,23 @@ impl Source for WvSource {
     fn seek_frame(&mut self, frame: u64) -> Result<u64> {
         self.file.seek(SeekFrom::Start(0))?;
         self.pending = None;
+        let mut pos = 0u64;
+        // Solo se leen las cabeceras de 32 bytes; el cuerpo de cada bloque se salta.
         loop {
-            let pos = self.file.stream_position()?;
-            let Some((_, idx, n)) = read_wv_block(&mut self.file)? else { return Ok(frame) };
-            if n > 0 && frame < idx + n as u64 {
+            let mut head = [0u8; 32];
+            if self.file.read_exact(&mut head).is_err() || &head[0..4] != b"wvpk" {
+                return Ok(frame);
+            }
+            let h = wavicle::BlockHeader::parse(&head).map_err(|e| anyhow!("WavPack: {e:?}"))?;
+            let (idx, n) = (h.block_index, h.block_samples as u64);
+            if n > 0 && frame < idx + n {
                 self.file.seek(SeekFrom::Start(pos))?;
                 self.skip = frame.saturating_sub(idx) as usize;
                 return Ok(frame.max(idx));
             }
+            let len = h.block_len() as u64;
+            self.file.seek_relative(len as i64 - 32)?;
+            pos += len;
         }
     }
 }

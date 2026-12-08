@@ -255,3 +255,31 @@ input[type=range].white::-webkit-slider-runnable-track { background: linear-grad
 }
 
 .card-row .rs .sigline { font-size: 13px; letter-spacing: 1.4px; white-space: normal; }
+
+/* ------------------------------------------------------------------ Red */
+.scroll.net { padding-top: 26px; }
+.net-wrap { padding: 0 var(--pad) 40px; max-width: 1100px; }
+.net-wrap .card { margin-bottom: 26px; }
+.net-search { display: flex; align-items: center; gap: 10px; background: var(--surface-raised); border-radius: 10px; padding: 0 14px; height: 46px; max-width: 560px; font-size: 18px; color: var(--text-2); }
+.net-search input { background: none; border: 0; outline: none; flex: 1; font-size: 17px; color: var(--text); }
+.chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 24px; }
+.chip { height: 34px; padding: 0 16px; border-radius: 17px; border: 1.5px solid #3a3a3a; font-size: 15px; color: #d6d6d6; }
+.chip:hover { border-color: #777; }
+.chip.on { border-color: var(--accent); color: var(--accent); }
+.st-logo { width: 44px; height: 44px; border-radius: 8px; background: #111; flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 24px; color: #888; }
+.st-logo img { width: 100%; height: 100%; object-fit: contain; }
+.card-row.playing .rt { color: var(--accent); }
+.card-row .fav { font-size: 20px; color: #777; }
+.card-row .fav.on, .card-row .fav:hover { color: var(--accent); }
+.card-row .body .ellipsis { max-width: 100%; }
+.net-empty { color: var(--text-2); font-size: 17px; padding: 16px 0 26px; line-height: 1.45; max-width: 760px; }
+.net-note { color: #777; font-size: 14px; line-height: 1.5; max-width: 760px; margin-top: 6px; }
+.net-msg { padding: 0 26px 20px; color: var(--text-2); font-size: 15px; word-break: break-all; }
+.crumbs { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 400; margin: 0 0 20px; min-width: 0; }
+.crumbs .back { font-size: 24px; }
+.card.form { padding-top: 10px; max-width: 720px; }
+.card.form .buttons { padding: 10px 26px 22px; }
+.field { display: flex; align-items: center; gap: 18px; padding: 10px 26px; }
+.field span { width: 120px; flex: none; color: var(--text-2); font-size: 16px; }
+.field input { flex: 1; height: 42px; background: #111; border: 1px solid #333; border-radius: 8px; padding: 0 12px; font-size: 16px; color: var(--text); outline: none; }
+.field input:focus { border-color: var(--accent); }

@@ -10,7 +10,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};
 
-use super::decoder::Source;
+use super::decoder::{ReadSeek, Source};
 
 /// Silencio DSD (patrón inactivo estándar).
 const IDLE: u8 = 0x69;
@@ -258,7 +258,7 @@ impl Fir {
 }
 
 pub struct DsdSource {
-    file: BufReader<File>,
+    file: BufReader<Box<dyn ReadSeek>>,
     layout: Layout,
     data_start: u64,
     /// Bytes por canal en total.
@@ -279,8 +279,8 @@ pub struct DsdSource {
 }
 
 impl DsdSource {
-    pub fn open(path: &Path, dop: bool) -> Result<Self> {
-        let mut file = BufReader::with_capacity(1 << 16, File::open(path)?);
+    pub fn open(input: Box<dyn ReadSeek>, dop: bool) -> Result<Self> {
+        let mut file = BufReader::with_capacity(1 << 16, input);
         let h = read_header(&mut file)?;
         let info = h.info;
         let (out_rate, out_bits, fir) = if dop {
