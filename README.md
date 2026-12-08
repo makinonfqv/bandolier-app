@@ -9,7 +9,7 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 |---|---|
 | App y ventana | [Tauri 2](https://tauri.app) (Rust), WebView del sistema |
 | Interfaz | HTML/CSS/JS sin dependencias (`ui/`) |
-| Decodificación | [Symphonia](https://github.com/pdeljanov/Symphonia): FLAC, ALAC, WAV, AIFF, MP3, AAC, OGG Vorbis |
+| Decodificación | [Symphonia](https://github.com/pdeljanov/Symphonia): FLAC, ALAC, WAV, AIFF, MP3, AAC, OGG Vorbis · [opus-decoder](https://crates.io/crates/opus-decoder): Opus · [ape-decoder](https://crates.io/crates/ape-decoder): APE · [wavicle](https://crates.io/crates/wavicle): WavPack · lector propio: DSD (DSF/DFF) |
 | Metadatos | [lofty](https://github.com/Serial-ATA/lofty-rs): etiquetas, ReplayGain, carátulas |
 | Salida Linux | ALSA directo: `hw:` (exclusivo, bit-perfect) o `plughw:`/`default` (compartido) |
 | Salida Windows | WASAPI: exclusivo (PCM entero a la frecuencia de cada pista) o compartido |
@@ -20,6 +20,9 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 |---|---|
 | Biblioteca | Carpetas, vistas por álbum, artista, canción y carpeta; índice A–Z; orden por título, artista, pistas y año; búsqueda |
 | Etiquetas | Limpia títulos "01 - Título" y números de pista repetidos (como en macOS) |
+| Formatos | FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, OGG Vorbis, Opus, DSD64–DSD512 (DSF y DFF sin comprimir) |
+| Hojas CUE | Un archivo de álbum completo con su `.cue` aparece como pistas separadas, con gapless exacto entre ellas |
+| DSD | DoP (nativo) con salida exclusiva, sin EQ y volumen al 100 %; si no, conversión a PCM 24 bit (88,2 kHz para DSD64, 176,4 kHz para DSD128+) |
 | Gapless | La pista siguiente entra en el mismo búfer si comparte frecuencia y canales |
 | Frecuencia del DAC | Se abre la salida a la frecuencia de cada archivo (44,1 / 48 / 88,2 / 96 / 192 kHz…) |
 | Bit-perfect | Sin EQ, ReplayGain ni volumen digital, en exclusiva y con PCM entero de igual o mayor profundidad |
@@ -33,6 +36,10 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 Elige tu DAC en *Ajustes → Dispositivo de salida* (aparece como tarjeta ALSA) y activa *Modo bit-perfect*.
 Bandolier abre `hw:CARD=…` directamente, sin PulseAudio ni PipeWire, y cambia la frecuencia del DAC a la de cada pista.
 Mientras suena, el DAC queda ocupado por Bandolier. Si el DAC no soporta la frecuencia, se usa `plughw:` y la ruta de señal muestra REMUESTREO.
+
+### DSD
+Con *Modo exclusivo* (o bit-perfect) y *DSD nativo (DoP)* activado, los archivos DSF/DFF se envían como DoP: el DAC recibe los bits DSD intactos y debería mostrar DSD en su pantalla. La ruta de señal muestra `DSD64 → … • 176,4 kHz / 24 bit • DoP • BIT-PERFECT`.
+Si el DAC no acepta DoP (se oye ruido blanco), desactiva *DSD nativo (DoP)* y Bandolier convertirá a PCM. DST (DFF comprimido) no está soportado.
 
 ### Bit-perfect en Windows
 Con *Modo bit-perfect* o *Modo exclusivo*, WASAPI abre el dispositivo en exclusiva con PCM entero (32, 24 o 16 bit) a la frecuencia de la pista.
@@ -73,15 +80,17 @@ src-tauri/src
 ├── lib.rs              Comandos para la interfaz, escaneo, protocolo cover://
 ├── settings.rs         Ajustes persistentes
 ├── library.rs          Escaneo, metadatos, carátulas en caché, normalización de etiquetas
+├── library/cue.rs      Hojas CUE → pistas con inicio y fin
+├── library/dsdmeta.rs  Propiedades DSD y etiquetas ID3v2 de DSF/DFF
 └── audio/
     ├── mod.rs          Motor: cola, gapless, marcadores de posición, ruta de señal
-    ├── decoder.rs      Symphonia → i32 alineado a la izquierda
+    ├── decoder.rs      Symphonia/Opus/APE/WavPack → i32 alineado a la izquierda, rangos CUE
+    ├── dsd.rs          Lector DSF/DFF, DoP y conversión DSD→PCM (FIR por tablas)
     ├── dsp.rs          EQ biquad 10 bandas, preamp, ReplayGain, volumen (f64)
     └── output.rs       Búfer compartido + backends ALSA / WASAPI / cpal (macOS)
 ui/                     index.html, styles.css, app.js, icons.js
 ```
 
 ## Próximos pasos
-- DSD (DoP), APE, WavPack, Opus; archivos CUE.
 - Controles multimedia del sistema (MPRIS en Linux, SMTC en Windows).
 - Red: SMB, DLNA/UPnP, radios.

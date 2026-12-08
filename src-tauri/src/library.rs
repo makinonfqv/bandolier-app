@@ -13,8 +13,12 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
+mod cue;
+mod dsdmeta;
+
 pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "flac", "wav", "wave", "aif", "aiff", "aifc", "mp3", "m4a", "mp4", "aac", "alac", "ogg", "oga",
+    "flac", "wav", "wave", "aif", "aiff", "aifc", "mp3", "m4a", "mp4", "aac", "alac", "ogg", "oga", "opus", "ape",
+    "wv", "dsf", "dff",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +49,11 @@ pub struct Track {
     /// Clave de la carátula en la caché (`covers/<clave>.jpg`).
     pub cover: Option<String>,
     pub mtime: u64,
+    /// Pistas de una hoja CUE: inicio y fin dentro del archivo (segundos).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -135,14 +144,25 @@ pub fn scan(
     progress: impl Fn(usize, usize) + Sync,
 ) -> Vec<Track> {
     let mut files: Vec<PathBuf> = Vec::new();
+    let mut cues: Vec<PathBuf> = Vec::new();
     for folder in folders {
         for entry in WalkDir::new(folder).follow_links(true).into_iter().filter_map(|e| e.ok()) {
             let name = entry.file_name().to_string_lossy();
-            if entry.file_type().is_file() && !name.starts_with("._") && is_audio(entry.path()) {
+            if !entry.file_type().is_file() || name.starts_with("._") {
+                continue;
+            }
+            if is_audio(entry.path()) {
                 files.push(entry.into_path());
+            } else if name.to_ascii_lowercase().ends_with(".cue") {
+                cues.push(entry.into_path());
             }
         }
     }
+    // Hojas CUE: sus archivos de audio se muestran como pistas, no enteros.
+    let sheets: Vec<cue::Sheet> = cues.iter().filter_map(|c| cue::parse_file(c)).collect();
+    let covered: std::collections::HashSet<PathBuf> =
+        sheets.iter().flat_map(|s| s.files.iter().map(|f| f.path.clone())).collect();
+    files.retain(|f| !covered.contains(f));
     let known: HashMap<&str, &Track> = previous.iter().map(|t| (t.path.as_str(), t)).collect();
     let total = files.len();
     let done = std::sync::atomic::AtomicUsize::new(0);
@@ -163,6 +183,7 @@ pub fn scan(
             result
         })
         .collect();
+    tracks.extend(sheets.par_iter().flat_map_iter(|s| cue::tracks(s, cover_dir)).collect::<Vec<_>>());
 
     // Carátulas: si una pista no tiene, toma la de otra pista del mismo álbum.
     let mut album_cover: HashMap<(String, String), String> = HashMap::new();
@@ -280,9 +301,12 @@ fn tag_f32(tag: &Tag, key: &ItemKey) -> Option<f32> {
 }
 
 pub fn read_track(path: &Path, mtime: u64, cover_dir: &Path) -> Option<Track> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext == "dsf" || ext == "dff" {
+        return dsdmeta::read_dsd_track(path, mtime, cover_dir);
+    }
     let tagged = Probe::open(path).ok()?.read().ok()?;
     let props = tagged.properties();
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let bit_depth = props.bit_depth().map(|b| b as u32);
 
     let (codec, lossless) = match tagged.file_type() {
@@ -297,6 +321,8 @@ pub fn read_track(path: &Path, mtime: u64, cover_dir: &Path) -> Option<Track> {
             if bit_depth.is_some() { ("ALAC", true) } else { ("AAC", false) }
         }
         FileType::Aac => ("AAC", false),
+        FileType::Ape => ("APE", true),
+        FileType::WavPack => ("WAVPACK", true),
         _ => match ext.as_str() {
             "flac" => ("FLAC", true),
             "wav" | "wave" => ("WAV", true),
@@ -358,7 +384,8 @@ pub fn read_track(path: &Path, mtime: u64, cover_dir: &Path) -> Option<Track> {
         disc_number: tag.and_then(|t| t.disk()),
         genre,
         duration: props.duration().as_secs_f64(),
-        sample_rate: props.sample_rate().unwrap_or(44_100),
+        // Opus siempre se decodifica a 48 kHz (la cabecera guarda la frecuencia original).
+        sample_rate: if codec == "OPUS" { 48_000 } else { props.sample_rate().unwrap_or(44_100) },
         bit_depth: if lossless { bit_depth.or(Some(16)) } else { None },
         channels: props.channels().map(|c| c as u32).unwrap_or(2),
         bitrate: props.audio_bitrate(),
@@ -370,12 +397,14 @@ pub fn read_track(path: &Path, mtime: u64, cover_dir: &Path) -> Option<Track> {
         rg_album_peak: tag.and_then(|t| tag_f32(t, &ItemKey::ReplayGainAlbumPeak)),
         cover,
         mtime,
+        start: None,
+        end: None,
     })
 }
 
 const COVER_NAMES: &[&str] = &["cover", "folder", "front", "albumart", "album", "albumartsmall"];
 
-fn folder_cover(dir: &Path, cover_dir: &Path) -> Option<String> {
+pub(crate) fn folder_cover(dir: &Path, cover_dir: &Path) -> Option<String> {
     let key = stable_hash(&format!("dir|{}", dir.to_string_lossy()));
     if cover_dir.join(format!("{key}.jpg")).exists() {
         return Some(key);
@@ -400,7 +429,7 @@ fn folder_cover(dir: &Path, cover_dir: &Path) -> Option<String> {
 }
 
 /// Guarda una versión de 800 px en JPEG (una sola vez por clave).
-fn save_cover(bytes: &[u8], key: &str, cover_dir: &Path) -> bool {
+pub(crate) fn save_cover(bytes: &[u8], key: &str, cover_dir: &Path) -> bool {
     let out = cover_dir.join(format!("{key}.jpg"));
     if out.exists() {
         return true;

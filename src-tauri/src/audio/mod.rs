@@ -2,6 +2,7 @@
 //! DSP y apertura de la salida a la frecuencia de cada pista.
 
 pub mod decoder;
+pub mod dsd;
 pub mod dsp;
 pub mod output;
 
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::library::Track;
 use crate::settings::{ReplayGainMode, Settings};
-use decoder::Decoder;
+use decoder::{Decoder, OpenOpts};
 use dsp::Dsp;
 use output::{OpenRequest, OpenedInfo, OutputHandle, Shared, Spec};
 
@@ -55,6 +56,8 @@ struct Marker {
     index: usize,
     start_frame: u64,
     rate: u32,
+    /// Fuente DSD: Some(true) = DoP, Some(false) = convertida a PCM.
+    dsd: Option<bool>,
 }
 
 struct EngineStatus {
@@ -192,12 +195,12 @@ impl Player {
         while st.markers.len() > 1 && st.markers[1].at_frame <= consumed {
             st.markers.pop_front();
         }
-        let (index, position) = match st.markers.front() {
+        let (index, position, dsd) = match st.markers.front() {
             Some(m) if st.state != PlayState::Stopped => {
                 let frames = consumed.saturating_sub(m.at_frame) + m.start_frame;
-                (Some(m.index), frames as f64 / m.rate.max(1) as f64)
+                (Some(m.index), frames as f64 / m.rate.max(1) as f64, m.dsd)
             }
-            _ => (None, 0.0),
+            _ => (None, 0.0, None),
         };
         let mut q = self.queue.lock();
         if index.is_some() {
@@ -206,7 +209,7 @@ impl Player {
         let shown = index.or(q.current);
         let track = shown.and_then(|i| q.tracks.get(i).cloned());
         let settings = self.settings.lock().clone();
-        let signal = compute_signal(track.as_ref(), st.output.as_ref(), &settings, st.state);
+        let signal = compute_signal(track.as_ref(), st.output.as_ref(), &settings, st.state, dsd);
         Snapshot {
             state: st.state,
             index: shown,
@@ -224,7 +227,7 @@ impl Player {
     }
 }
 
-fn compute_signal(track: Option<&Track>, out: Option<&OpenedInfo>, s: &Settings, state: PlayState) -> Signal {
+fn compute_signal(track: Option<&Track>, out: Option<&OpenedInfo>, s: &Settings, state: PlayState, dsd: Option<bool>) -> Signal {
     let (Some(t), Some(o)) = (track, out) else {
         return Signal { state: "idle", reasons: vec![] };
     };
@@ -232,7 +235,13 @@ fn compute_signal(track: Option<&Track>, out: Option<&OpenedInfo>, s: &Settings,
         return Signal { state: "idle", reasons: vec![] };
     }
     let mut reasons = vec![];
-    let resampled = o.os_resampling || o.rate != t.sample_rate;
+    match dsd {
+        // DoP: los bits DSD llegan intactos al DAC.
+        Some(true) => return Signal { state: if o.exclusive { "bitperfect" } else { "direct" }, reasons },
+        Some(false) => reasons.push("DSD→PCM"),
+        None => {}
+    }
+    let resampled = o.os_resampling || (dsd.is_none() && o.rate != t.sample_rate);
     if resampled {
         reasons.push("REMUESTREO");
     }
@@ -279,6 +288,10 @@ struct Engine {
     pending: Vec<i32>,
     /// La pista siguiente tiene otro formato: se abre cuando termine de sonar la actual.
     awaiting_reopen: Option<(usize, Decoder)>,
+}
+
+fn dsd_flag(dec: &Decoder) -> Option<bool> {
+    if dec.dop { Some(true) } else if dec.dsd_pcm { Some(false) } else { None }
 }
 
 fn out_channels(src: usize) -> usize {
@@ -351,7 +364,9 @@ impl Engine {
                         if src_ch == 1 {
                             data = data.iter().flat_map(|s| [*s, *s]).collect();
                         }
-                        self.dsp.process(&mut data);
+                        if !dec.dop {
+                            self.dsp.process(&mut data);
+                        }
                         self.pending = data;
                     }
                     Ok(false) => self.on_track_end(),
@@ -386,6 +401,17 @@ impl Engine {
     fn current_mode(&self) -> (Option<String>, bool, bool) {
         let s = self.settings.lock();
         (s.device.clone(), s.wants_exclusive(), s.wants_direct())
+    }
+
+    /// DoP solo con salida exclusiva y si nada va a tocar la señal (EQ o volumen la destruirían).
+    fn dop_allowed(&self) -> bool {
+        let s = self.settings.lock();
+        s.dsd_dop && s.wants_exclusive() && !s.eq_active() && s.effective_volume() >= 0.999
+    }
+
+    fn open_dec(&self, track: &Track, allow_dop: bool) -> anyhow::Result<Decoder> {
+        let opts = OpenOpts { allow_dop: allow_dop && self.dop_allowed() };
+        Decoder::open_range(Path::new(&track.path), track.start, track.end, opts)
     }
 
     fn track_at(&self, i: usize) -> Option<Track> {
@@ -427,7 +453,7 @@ impl Engine {
         for step in 0..len.max(1) {
             let i = (idx + step) % len.max(1);
             let Some(track) = self.track_at(i) else { break };
-            match Decoder::open(Path::new(&track.path)) {
+            match self.open_dec(&track, true) {
                 Ok(mut dec) => {
                     let start_frame = if start > 0.5 { dec.seek(start).unwrap_or(0) } else { 0 };
                     self.begin(i, dec, start_frame, false);
@@ -461,6 +487,23 @@ impl Engine {
             self.shared.reset(spec.channels, spec.rate);
             let req = OpenRequest { spec, device: mode.0.clone(), exclusive: mode.1, direct: mode.2 };
             match output::open(req, self.shared.clone()) {
+                Ok(h) if dec.dop && (!h.info.exclusive || h.info.os_resampling || h.info.rate != spec.rate) => {
+                    // El DAC no quedó en exclusivo a la frecuencia DoP: convertir a PCM.
+                    h.close();
+                    self.out = None;
+                    self.out_spec = None;
+                    self.out_mode = None;
+                    let secs = start_frame as f64 / spec.rate.max(1) as f64;
+                    let Some(track) = self.track_at(idx) else { return };
+                    match self.open_dec(&track, false) {
+                        Ok(mut d) => {
+                            let sf = if secs > 0.5 { d.seek(secs).unwrap_or(0) } else { 0 };
+                            self.begin(idx, d, sf, after_drain);
+                        }
+                        Err(e) => self.fail(format!("No se pudo abrir «{}»: {e}", track.title)),
+                    }
+                    return;
+                }
                 Ok(h) => {
                     self.status.lock().output = Some(h.info.clone());
                     self.out = Some(h);
@@ -476,11 +519,12 @@ impl Engine {
             self.pushed = 0;
         }
         self.configure_dsp(idx, spec.rate, dec.channels);
+        let dsd = dsd_flag(&dec);
         self.dec_index = idx;
         self.dec = Some(dec);
         let mut st = self.status.lock();
         st.markers.clear();
-        st.markers.push_back(Marker { at_frame, index: idx, start_frame, rate: spec.rate });
+        st.markers.push_back(Marker { at_frame, index: idx, start_frame, rate: spec.rate, dsd });
         st.error = None;
         if st.state == PlayState::Stopped || !after_drain {
             st.state = if st.state == PlayState::Paused { PlayState::Paused } else { PlayState::Playing };
@@ -505,13 +549,14 @@ impl Engine {
 
     /// Fin del archivo en decodificación: encadena la siguiente sin silencio si comparte formato.
     fn on_track_end(&mut self) {
+        let was_dop = self.dec.as_ref().map(|d| d.dop).unwrap_or(false);
         self.dec = None;
         let mut from = self.dec_index;
         let len = self.queue.lock().tracks.len();
         for _ in 0..len {
             let Some(next) = self.next_index(from, false) else { return };
             let Some(track) = self.track_at(next) else { return };
-            let dec = match Decoder::open(Path::new(&track.path)) {
+            let dec = match self.open_dec(&track, true) {
                 Ok(d) => d,
                 Err(e) => {
                     // Pista ilegible: se salta.
@@ -527,11 +572,12 @@ impl Engine {
                 .out_spec
                 .map(|s| s.rate == dec.rate && s.channels == out_channels(dec.channels))
                 .unwrap_or(false)
-                && self.out_mode.as_ref() == Some(&self.current_mode());
+                && self.out_mode.as_ref() == Some(&self.current_mode())
+                && dec.dop == was_dop;
             if same {
                 // Gapless: mismo búfer, solo se marca dónde empieza la nueva pista.
                 self.configure_dsp(next, dec.rate, dec.channels);
-                self.status.lock().markers.push_back(Marker { at_frame: self.pushed, index: next, start_frame: 0, rate: dec.rate });
+                self.status.lock().markers.push_back(Marker { at_frame: self.pushed, index: next, start_frame: 0, rate: dec.rate, dsd: dsd_flag(&dec) });
                 self.dec_index = next;
                 self.dec = Some(dec);
             } else {
@@ -635,6 +681,15 @@ impl Engine {
                 }
             }
             Cmd::SettingsChanged => {
+                // Un DSD que debe cambiar entre DoP y PCM se vuelve a abrir en la misma posición.
+                let dsd_switch = self.dec.as_ref().map(|d| (d.dop || d.dsd_pcm) && d.dop != self.dop_allowed()).unwrap_or(false);
+                if dsd_switch && self.status.lock().state != PlayState::Stopped {
+                    if let Some(i) = self.play_index() {
+                        let pos = self.play_position();
+                        self.start_track(i, pos);
+                        return;
+                    }
+                }
                 if self.dec.is_some() {
                     let (rate, ch) = {
                         let d = self.dec.as_ref().unwrap();

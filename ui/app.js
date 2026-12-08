@@ -65,10 +65,11 @@ function khz(rate, unit = true) {
 }
 function shortFormat(t) {
   if (!t) return '';
+  if (t.codec === 'DSD') return `DSD${Math.round(t.sampleRate / 44100)}`;
   if (t.lossless) return `${t.bitDepth || 16}/${khz(t.sampleRate, false)}`;
   return t.bitrate ? `${t.bitrate} kbps` : khz(t.sampleRate);
 }
-function fmtLabel(t) { return t ? `${t.codec} ${shortFormat(t)}` : ''; }
+function fmtLabel(t) { return !t ? '' : t.codec === 'DSD' ? shortFormat(t) : `${t.codec} ${shortFormat(t)}`; }
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -101,6 +102,7 @@ function signalLine() {
   if (o.bits) dac += ` / ${o.bits} bit`;
   let line = `${fmtLabel(t)} → ${dev} • ${dac}`;
   const sig = st.signal;
+  if (t.codec === 'DSD' && !sig.reasons.includes('DSD→PCM')) line += ' • DoP';
   if (sig.state === 'bitperfect') line += ' • BIT-PERFECT';
   else if (sig.reasons.length) line += ' · ' + sig.reasons.join('+');
   return { text: line, cls: sig.state };
@@ -506,6 +508,7 @@ function renderSettings() {
         ${row({ ico: 'wave', title: 'Salida directa', sub: 'Reproduce a la frecuencia de cada pista cuando el DAC la soporta.', right: toggle(s.directOutput || bp, 'set-direct', bp) })}
         ${row({ ico: 'lock', title: 'Modo exclusivo', sub: exclName, right: toggle(s.exclusive || bp, 'set-exclusive', bp) })}
         ${row({ ico: 'gauge', title: 'ReplayGain', sub: 'Normaliza el volumen con las etiquetas de cada archivo.', right: chevronVal(bp ? 'Desactivado' : RG_LABELS[s.replayGain]), act: bp ? '' : 'data-act="pick-rg"' })}
+        ${row({ ico: 'wave', title: 'DSD nativo (DoP)', sub: 'Envía DSF/DFF sin convertir a DACs compatibles. Requiere modo exclusivo, sin EQ y volumen al 100 %; si no, se convierte a PCM de alta resolución.', right: toggle(s.dsdDop, 'set-dsd') })}
       </div>
     </div>
     <div>
@@ -516,8 +519,8 @@ function renderSettings() {
       </div>
       <div class="section-label">Acerca de</div>
       <div class="card">
-        ${row({ ico: 'info', title: 'Bandolier HIFI Player', sub: `Versión 1.0 · ${S.platform === 'windows' ? 'Windows' : S.platform === 'linux' ? 'Linux' : S.platform}`, right: '<img src="logo.png" alt="" style="width:38px;height:38px">' })}
-        ${row({ ico: 'doc', title: 'Formatos soportados', sub: 'FLAC, ALAC, WAV, AIFF, MP3, AAC y OGG Vorbis · hasta 32 bit / 384 kHz según el DAC. DSD, APE y Opus: próximamente.' })}
+        ${row({ ico: 'info', title: 'Bandolier HIFI Player', sub: `Versión 1.1 · ${S.platform === 'windows' ? 'Windows' : S.platform === 'linux' ? 'Linux' : S.platform}`, right: '<img src="logo.png" alt="" style="width:38px;height:38px">' })}
+        ${row({ ico: 'doc', title: 'Formatos soportados', sub: 'FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, OGG Vorbis, Opus y DSD (DSF/DFF), más hojas CUE · hasta 32 bit / 384 kHz y DSD256 según el DAC.' })}
       </div>
     </div></div></div></section>`;
 }
@@ -658,6 +661,7 @@ const actions = {
   'pick-preset': pickPreset,
   'set-bitperfect': () => updateSettings({ bitPerfect: !S.settings.bitPerfect }),
   'set-direct': () => updateSettings({ directOutput: !S.settings.directOutput }),
+  'set-dsd': () => updateSettings({ dsdDop: !S.settings.dsdDop }),
   'set-exclusive': () => updateSettings({ exclusive: !S.settings.exclusive }),
   'set-eq': () => updateSettings({ eqEnabled: !S.settings.eqEnabled }),
   'eq-reset': () => updateSettings({ eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], preamp: 0, eqPreset: 'Plano' }),

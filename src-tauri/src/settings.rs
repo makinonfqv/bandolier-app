@@ -33,6 +33,8 @@ pub struct Settings {
     pub exclusive: bool,
     /// Identificador del dispositivo; `None` = predeterminado del sistema.
     pub device: Option<String>,
+    /// DSD como DoP cuando la salida es exclusiva (si no, se convierte a PCM).
+    pub dsd_dop: bool,
     /// Preferencias de la interfaz (pestaña, orden, vista...).
     pub ui: serde_json::Value,
 }
@@ -50,6 +52,7 @@ impl Default for Settings {
             direct_output: true,
             exclusive: false,
             device: None,
+            dsd_dop: true,
             ui: serde_json::json!({}),
         }
     }
