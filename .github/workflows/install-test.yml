@@ -53,9 +53,13 @@ jobs:
 
       - name: Abrir la app instalada (.deb)
         run: |
-          sudo apt-get install -y -qq xvfb imagemagick x11-utils >/dev/null
+          sudo apt-get install -y -qq xvfb imagemagick x11-utils dbus-x11 openbox >/dev/null
           Xvfb :99 -screen 0 1440x900x24 & sleep 2
           export DISPLAY=:99
+          # Como en un escritorio real: bus de sesión D-Bus y gestor de ventanas.
+          eval $(dbus-launch --sh-syntax)
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
+          openbox & sleep 1
           bandolier > app-deb.log 2>&1 &
           PID=$!
           sleep 25
