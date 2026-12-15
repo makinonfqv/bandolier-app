@@ -3,6 +3,17 @@
 Versión para **Ubuntu** y **Windows** del reproductor de música local de alta fidelidad Bandolier.
 Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempre visible) y las mismas funciones.
 
+## Capturas
+
+| | |
+|---|---|
+| ![Biblioteca](docs/screenshots/biblioteca.png) | ![Reproduciendo](docs/screenshots/reproduciendo.png) |
+| Biblioteca por álbumes, con índice A–Z y la ruta de señal en el reproductor | Reproduciendo, con accesos «Ver álbum» y «Ver artista» |
+| ![Lista de reproducción](docs/screenshots/lista.png) | ![Editor de etiquetas](docs/screenshots/etiquetas.png) |
+| Listas de reproducción | Editor de etiquetas |
+| ![Ajustes](docs/screenshots/ajustes.png) | ![Sonido](docs/screenshots/sonido.png) |
+| Ajustes: salida bit-perfect, fundido cruzado y donación | Ecualizador de 10 bandas |
+
 ## Stack
 
 | Parte | Tecnología |

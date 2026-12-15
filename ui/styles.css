@@ -335,3 +335,5 @@ input[type=range].white::-webkit-slider-runnable-track { background: linear-grad
 .raw-row input:first-child { font-family: var(--mono); font-size: 13px; }
 .card-row.donate .ico { color: #ff7a8a; }
 @media (max-width: 760px) { .tag-grid { grid-template-columns: repeat(2, 1fr); } .tf, .tf.wide { grid-column: span 2; } .tf.short, .tf.check { grid-column: span 1; } }
+.tag-body .section-label { padding-left: 0; }
+.tf.check { padding-top: 0; }
