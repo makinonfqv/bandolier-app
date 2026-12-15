@@ -1,0 +1,168 @@
+# Prueba de instalación: instala los instaladores publicados de una release en
+# máquinas limpias de Ubuntu y Windows, abre la app con una carpeta de música de
+# prueba y guarda capturas de pantalla como artefacto.
+name: Prueba de instalación
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release a probar
+        default: v1.3.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Descargar instaladores
+        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.deb' -p '*.AppImage' -D pkg && ls -l pkg
+
+      - name: Instalar el .deb con apt (debe traer sus dependencias solo)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ./pkg/*.deb 2>&1 | tee apt.log
+          dpkg -s bandolier | grep -E '^(Status|Version|Depends)'
+          which bandolier
+
+      - name: Música de prueba
+        run: |
+          python3 - <<'EOF'
+          import math, os, struct, wave
+          base = os.path.expanduser("~/Música/Artista de Prueba/Álbum de Prueba")
+          os.makedirs(base, exist_ok=True)
+          for n, f in enumerate([440, 554, 659], 1):
+              with wave.open(os.path.join(base, f"{n:02d} Tono {f} Hz.wav"), "wb") as w:
+                  w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
+                  w.writeframes(b"".join(struct.pack("<hh", s, s) for s in (int(8000 * math.sin(2 * math.pi * f * i / 44100)) for i in range(44100 * 3))))
+          d = os.path.expanduser("~/.local/share/cl.bandolier.hifiplayer")
+          os.makedirs(d, exist_ok=True)
+          open(os.path.join(d, "library.json"), "w").write('{"folders":["%s"],"tracks":[]}' % os.path.expanduser("~/Música"))
+          EOF
+
+      - name: Abrir la app instalada (.deb)
+        run: |
+          sudo apt-get install -y -qq xvfb imagemagick x11-utils >/dev/null
+          Xvfb :99 -screen 0 1440x900x24 & sleep 2
+          export DISPLAY=:99
+          bandolier > app-deb.log 2>&1 &
+          PID=$!
+          sleep 25
+          import -window root deb-${{ matrix.os }}.png
+          kill -0 $PID && echo "La app sigue abierta" || (cat app-deb.log; exit 1)
+          xwininfo -root -tree | grep -i bandolier || true
+          python3 -c "import json,os; d=json.load(open(os.path.expanduser('~/.local/share/cl.bandolier.hifiplayer/library.json'))); print('Pistas leídas:', len(d['tracks'])); assert len(d['tracks']) == 3"
+          kill $PID
+          cat app-deb.log
+
+      - name: Abrir el AppImage
+        run: |
+          if [ "${{ matrix.os }}" = "ubuntu-24.04" ]; then sudo apt-get install -y -qq libfuse2t64; else sudo apt-get install -y -qq libfuse2; fi
+          sudo apt-get remove -y -qq bandolier
+          chmod +x pkg/*.AppImage
+          export DISPLAY=:99
+          ./pkg/*.AppImage > app-appimage.log 2>&1 &
+          PID=$!
+          sleep 25
+          import -window root appimage-${{ matrix.os }}.png
+          kill -0 $PID && echo "La app sigue abierta" || (cat app-appimage.log; exit 1)
+          kill $PID
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prueba-${{ matrix.os }}
+          path: |
+            *.png
+            *.log
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Descargar instaladores
+        run: gh release download "$env:TAG" -R "$env:GITHUB_REPOSITORY" -p '*.msi' -p '*-setup.exe' -D pkg; Get-ChildItem pkg
+
+      - name: Música de prueba
+        shell: python
+        run: |
+          import math, os, struct, wave
+          base = os.path.expanduser("~/Music/Artista de Prueba/Álbum de Prueba")
+          os.makedirs(base, exist_ok=True)
+          for n, f in enumerate([440, 554, 659], 1):
+              with wave.open(os.path.join(base, f"{n:02d} Tono {f} Hz.wav"), "wb") as w:
+                  w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
+                  w.writeframes(b"".join(struct.pack("<hh", s, s) for s in (int(8000 * math.sin(2 * math.pi * f * i / 44100)) for i in range(44100 * 3))))
+          d = os.path.join(os.environ["APPDATA"], "cl.bandolier.hifiplayer")
+          os.makedirs(d, exist_ok=True)
+          import json
+          json.dump({"folders": [os.path.expanduser("~/Music")], "tracks": []}, open(os.path.join(d, "library.json"), "w"))
+
+      - name: Instalar el .msi (silencioso)
+        run: |
+          $msi = (Get-ChildItem pkg\*.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /l*v msi.log" -Wait -PassThru
+          "msiexec terminó con código $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content msi.log -Tail 40; exit 1 }
+          Get-ChildItem "C:\Program Files\Bandolier HIFI Player" -Recurse | Select-Object FullName, Length
+
+      - name: Abrir la app instalada y capturar pantalla
+        run: |
+          $exe = (Get-ChildItem "C:\Program Files\Bandolier HIFI Player\*.exe" | Where-Object Name -notmatch 'uninstall' | Select-Object -First 1).FullName
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 25
+          if ($p.HasExited) { "La app se cerró con código $($p.ExitCode)"; exit 1 }
+          "La app sigue abierta: $($p.ProcessName) ($($p.Id))"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD\msi-windows.png")
+          $lib = Get-Content "$env:APPDATA\cl.bandolier.hifiplayer\library.json" | ConvertFrom-Json
+          "Pistas leídas: $($lib.tracks.Count)"
+          if ($lib.tracks.Count -ne 3) { exit 1 }
+          Stop-Process $p
+          $wv = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue
+          "WebView2 presente: $($wv.pv)"
+
+      - name: Desinstalar el .msi y probar el instalador .exe (silencioso)
+        run: |
+          $msi = (Get-ChildItem pkg\*.msi).FullName
+          Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn" -Wait
+          $setup = (Get-ChildItem pkg\*-setup.exe).FullName
+          $p = Start-Process $setup -ArgumentList "/S" -Wait -PassThru
+          "El instalador .exe terminó con código $($p.ExitCode)"
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Bandolier HIFI Player\*.exe" | Where-Object Name -notmatch 'uninstall' | Select-Object -First 1
+          if (-not $exe) { "No se encontró la app instalada"; exit 1 }
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep 20
+          if ($app.HasExited) { "La app se cerró con código $($app.ExitCode)"; exit 1 }
+          "La app (.exe) sigue abierta"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD\exe-windows.png")
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prueba-windows
+          path: |
+            *.png
+            *.log
