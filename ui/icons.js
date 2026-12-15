@@ -45,6 +45,15 @@ const ICON_PATHS = {
   playNext: '<path d="M3 6h12M3 12h8M3 18h8M15 13v8l6-4z"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   album: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
+  edit: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M14.5 7.5l2 2"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  playlist: '<path d="M3 6h12M3 11h12M3 16h7"/><path d="M18 18.5V8l3-1"/><circle cx="16" cy="18.5" r="2"/>',
+  importIco: '<path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M4 17v3h16v-3"/>',
+  exportIco: '<path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M4 17v3h16v-3"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
 };
 
 function icon(name, cls = '') {

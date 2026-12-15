@@ -3,6 +3,8 @@
 pub mod audio;
 pub mod library;
 mod media;
+pub mod playlists;
+pub mod tags;
 pub mod net;
 pub mod settings;
 
@@ -320,6 +322,185 @@ async fn smb_connect(app: tauri::AppHandle, req: net::smb::SmbRequest) -> Result
     Ok(path)
 }
 
+// ------------------------------------------------------------------ etiquetas
+
+#[tauri::command]
+async fn tags_read(paths: Vec<String>) -> Result<Vec<tags::TagInfo>, String> {
+    blocking(move || paths.iter().map(|p| tags::read(std::path::Path::new(p))).collect()).await
+}
+
+#[derive(Serialize)]
+struct TagsResult {
+    saved: usize,
+    errors: Vec<String>,
+}
+
+/// Guarda etiquetas en varias pistas y las vuelve a leer en la biblioteca.
+#[tauri::command]
+async fn tags_write(app: tauri::AppHandle, ids: Vec<String>, patch: tags::TagPatch) -> Result<TagsResult, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let id3_default = state.settings.lock().id3_default.clone();
+        let (paths, cover_dir): (Vec<String>, PathBuf) = {
+            let lib = state.library.lock();
+            let mut v: Vec<String> = ids.iter().filter_map(|id| lib.track(id)).map(|t| t.path.clone()).collect();
+            v.dedup();
+            (v, lib.cover_dir.clone())
+        };
+        let mut errors = Vec::new();
+        let mut saved = Vec::new();
+        for p in &paths {
+            let path = std::path::Path::new(p);
+            match tags::write(path, &patch, &id3_default) {
+                Ok(()) => saved.push(p.clone()),
+                Err(e) => errors.push(format!("{}: {e}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())),
+            }
+        }
+        // Volver a leer las pistas guardadas (si cambió la portada, se regenera la miniatura).
+        let mut fresh = Vec::new();
+        for p in &saved {
+            let path = std::path::Path::new(p);
+            let mtime = std::fs::metadata(path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if patch.pictures.is_some() {
+                if let Some(old) = state.library.lock().track(&library::stable_hash(p)).and_then(|t| t.cover.clone()) {
+                    let _ = std::fs::remove_file(cover_dir.join(format!("{old}.jpg")));
+                }
+                let folder = path.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+                if let Ok(info) = tags::read(path) {
+                    let album = info.fields.get("album").cloned().unwrap_or_default();
+                    let _ = std::fs::remove_file(cover_dir.join(format!("{}.jpg", library::stable_hash(&format!("{folder}|{album}")))));
+                }
+            }
+            if let Some(t) = library::read_track(path, mtime, &cover_dir) {
+                fresh.push(t);
+            }
+        }
+        {
+            let mut lib = state.library.lock();
+            let mut tracks = lib.data.tracks.clone();
+            for t in fresh {
+                if let Some(slot) = tracks.iter_mut().find(|x| x.id == t.id) {
+                    *slot = t;
+                }
+            }
+            lib.replace_tracks(tracks);
+            lib.save();
+        }
+        let _ = app.emit("library-updated", ());
+        Ok(TagsResult { saved: saved.len(), errors })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pick_image(app: tauri::AppHandle) -> Result<Option<tags::PictureData>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Elegir portada")
+        .add_filter("Imágenes", &["jpg", "jpeg", "png"])
+        .blocking_pick_file();
+    let Some(f) = picked else { return Ok(None) };
+    let path = f.into_path().map_err(|e| e.to_string())?;
+    let data = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if image::load_from_memory(&data).is_err() {
+        return Err("el archivo no es una imagen válida".into());
+    }
+    use base64::Engine as _;
+    Ok(Some(tags::PictureData {
+        kind: "front".into(),
+        mime: tags::sniff_mime(&data).into(),
+        data: base64::engine::general_purpose::STANDARD.encode(&data),
+    }))
+}
+
+#[tauri::command]
+async fn export_image(app: tauri::AppHandle, picture: tags::PictureData) -> Result<Option<String>, String> {
+    use base64::Engine as _;
+    let data = base64::engine::general_purpose::STANDARD.decode(picture.data.as_bytes()).map_err(|e| e.to_string())?;
+    let ext = if tags::sniff_mime(&data) == "image/png" { "png" } else { "jpg" };
+    let picked = app.dialog().file().set_title("Exportar portada").set_file_name(format!("cover.{ext}")).blocking_save_file();
+    let Some(f) = picked else { return Ok(None) };
+    let path = f.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, data).map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+// ------------------------------------------------------------------ listas
+
+#[tauri::command]
+fn playlists_get(state: State<'_, AppState>) -> Vec<playlists::Playlist> {
+    playlists::load(&state.data_dir)
+}
+
+#[tauri::command]
+fn playlists_save(state: State<'_, AppState>, list: Vec<playlists::Playlist>) -> Result<(), String> {
+    playlists::save(&state.data_dir, &list).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct ImportResult {
+    playlist: playlists::Playlist,
+    missing: usize,
+}
+
+#[tauri::command]
+async fn playlist_import(app: tauri::AppHandle) -> Result<Option<ImportResult>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Importar lista M3U")
+        .add_filter("Listas M3U", &["m3u", "m3u8"])
+        .blocking_pick_file();
+    let Some(f) = picked else { return Ok(None) };
+    let path = f.into_path().map_err(|e| e.to_string())?;
+    let state = app.state::<AppState>();
+    let (ids, missing) = playlists::import_m3u(&path, &state.library.lock());
+    let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Lista importada".into());
+    let pl = playlists::Playlist { id: playlists::new_id(), name, tracks: ids };
+    let mut list = playlists::load(&state.data_dir);
+    list.push(pl.clone());
+    playlists::save(&state.data_dir, &list).map_err(|e| e.to_string())?;
+    Ok(Some(ImportResult { playlist: pl, missing }))
+}
+
+#[tauri::command]
+async fn playlist_export(app: tauri::AppHandle, id: String) -> Result<Option<String>, String> {
+    let state = app.state::<AppState>();
+    let Some(pl) = playlists::load(&state.data_dir).into_iter().find(|p| p.id == id) else {
+        return Err("la lista no existe".into());
+    };
+    let text = playlists::export_m3u8(&pl, &state.library.lock());
+    let safe: String = pl.name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Exportar lista")
+        .set_file_name(format!("{safe}.m3u8"))
+        .add_filter("Lista M3U8", &["m3u8"])
+        .blocking_save_file();
+    let Some(f) = picked else { return Ok(None) };
+    let path = f.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+// ------------------------------------------------------------------ donar
+
+const DONATE_URL: &str = "https://www.paypal.com/donate/?business=fquezada%40live.cl&no_recurring=0&item_name=Bandolier+HIFI+Player&currency_code=USD";
+
+/// Abre la página de donación de PayPal en el navegador del sistema.
+#[tauri::command]
+fn open_donate(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(DONATE_URL, None::<&str>).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn list_devices() -> Vec<audio::output::DeviceInfo> {
     audio::output::list_devices()
@@ -335,6 +516,7 @@ fn platform() -> &'static str {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
             let cache_dir = app.path().app_cache_dir().unwrap_or_else(|_| data_dir.join("cache"));
@@ -412,6 +594,15 @@ pub fn run() {
             update_settings,
             list_devices,
             platform,
+            tags_read,
+            tags_write,
+            pick_image,
+            export_image,
+            playlists_get,
+            playlists_save,
+            playlist_import,
+            playlist_export,
+            open_donate,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Bandolier");

@@ -152,6 +152,8 @@ impl Player {
             chunk: Vec::new(),
             pending: Vec::new(),
             awaiting_reopen: None,
+            tail: Vec::new(),
+            eof_after_pending: false,
         };
         std::thread::Builder::new()
             .name("bandolier-engine".into())
@@ -296,10 +298,31 @@ struct Engine {
     pending: Vec<i32>,
     /// La pista siguiente tiene otro formato: se abre cuando termine de sonar la actual.
     awaiting_reopen: Option<(usize, Decoder)>,
+    /// Fundido cruzado: últimos segundos ya procesados de la pista que se decodifica,
+    /// retenidos para mezclarlos con el comienzo de la siguiente.
+    tail: Vec<i32>,
+    /// La pista terminó y su cola se está enviando sin fundido.
+    eof_after_pending: bool,
 }
 
 fn dsd_flag(dec: &Decoder) -> Option<bool> {
     if dec.dop { Some(true) } else if dec.dsd_pcm { Some(false) } else { None }
+}
+
+/// Fundido de igual potencia: `a` baja con coseno y `b` sube con seno.
+pub fn mix_equal_power(a: &[i32], b: &[i32], ch: usize) -> Vec<i32> {
+    let frames = a.len() / ch.max(1);
+    let mut out = Vec::with_capacity(a.len());
+    for f in 0..frames {
+        let t = (f as f64 + 0.5) / frames as f64 * std::f64::consts::FRAC_PI_2;
+        let (ga, gb) = (t.cos(), t.sin());
+        for c in 0..ch {
+            let i = f * ch + c;
+            let v = a[i] as f64 * ga + b.get(i).copied().unwrap_or(0) as f64 * gb;
+            out.push(v.clamp(i32::MIN as f64, i32::MAX as f64) as i32);
+        }
+    }
+    out
 }
 
 fn out_channels(src: usize) -> usize {
@@ -309,7 +332,7 @@ fn out_channels(src: usize) -> usize {
 impl Engine {
     fn run(&mut self) {
         loop {
-            let busy = self.dec.is_some() || !self.pending.is_empty() || self.awaiting_reopen.is_some();
+            let busy = self.dec.is_some() || !self.pending.is_empty() || !self.tail.is_empty() || self.awaiting_reopen.is_some();
             let paused = self.status.lock().state == PlayState::Paused;
             let cmd = if busy && !paused {
                 match self.rx.try_recv() {
@@ -354,6 +377,12 @@ impl Engine {
                 continue;
             }
 
+            if self.eof_after_pending {
+                self.eof_after_pending = false;
+                self.on_track_end();
+                continue;
+            }
+
             if self.awaiting_reopen.is_some() {
                 if self.shared.buffered_samples() == 0 {
                     let (idx, dec) = self.awaiting_reopen.take().unwrap();
@@ -375,21 +404,113 @@ impl Engine {
                         if !dec.dop {
                             self.dsp.process(&mut data);
                         }
-                        self.pending = data;
+                        let hold = self.crossfade_hold();
+                        if hold == 0 && self.tail.is_empty() {
+                            self.pending = data;
+                        } else {
+                            self.tail.extend_from_slice(&data);
+                            self.chunk = data;
+                            let excess = self.tail.len().saturating_sub(hold);
+                            self.pending = self.tail.drain(..excess).collect();
+                        }
                     }
-                    Ok(false) => self.on_track_end(),
+                    Ok(false) => self.finish_track(),
                     Err(e) => {
                         eprintln!("error de decodificación: {e}");
-                        self.on_track_end();
+                        self.finish_track();
                     }
                 }
             }
         }
     }
 
+    /// Muestras que se retienen al final de la pista actual para el fundido (0 = sin fundido).
+    fn crossfade_hold(&self) -> usize {
+        let Some(dec) = self.dec.as_ref() else { return 0 };
+        let (on, secs) = {
+            let s = self.settings.lock();
+            (s.crossfade && !s.bit_perfect && !dec.dop, s.crossfade_secs.clamp(1.0, 12.0) as f64)
+        };
+        if !on || self.track_at(self.dec_index).map(|t| t.id.starts_with("radio:")).unwrap_or(true) {
+            return 0;
+        }
+        (secs * dec.rate as f64) as usize * out_channels(dec.channels)
+    }
+
+    /// Fin del archivo: mezcla con la siguiente si corresponde; si no, suena lo retenido y sigue sin pausa.
+    fn finish_track(&mut self) {
+        let tail = std::mem::take(&mut self.tail);
+        if tail.is_empty() {
+            self.on_track_end();
+            return;
+        }
+        match self.try_crossfade(&tail) {
+            Some(mixed) => self.pending = mixed,
+            None => {
+                self.pending = tail;
+                self.eof_after_pending = true;
+            }
+        }
+    }
+
+    /// Abre la siguiente pista y la mezcla con `tail` con curvas de igual potencia.
+    /// No se funde si cambia la frecuencia o los canales (se toca sin pausa), entre
+    /// pistas del mismo álbum (si así se eligió), con DoP, ni al repetir una pista.
+    fn try_crossfade(&mut self, tail: &[i32]) -> Option<Vec<i32>> {
+        let skip_album = self.settings.lock().crossfade_skip_album;
+        let next = self.next_index(self.dec_index, false)?;
+        if next == self.dec_index {
+            return None;
+        }
+        let cur = self.track_at(self.dec_index)?;
+        let nt = self.track_at(next)?;
+        if nt.id.starts_with("radio:") {
+            return None;
+        }
+        if skip_album && !cur.album.is_empty() && cur.album == nt.album && cur.album_artist == nt.album_artist {
+            return None;
+        }
+        let spec = self.out_spec?;
+        if self.out_mode.as_ref() != Some(&self.current_mode()) {
+            return None;
+        }
+        let mut dec = self.open_dec(&nt, false).ok()?;
+        if dec.rate != spec.rate || out_channels(dec.channels) != spec.channels || dec.dop {
+            return None;
+        }
+        self.configure_dsp(next, dec.rate, dec.channels);
+        let mut buf: Vec<i32> = Vec::with_capacity(tail.len() + 16384);
+        let mut chunk = Vec::new();
+        while buf.len() < tail.len() {
+            match dec.next_chunk(&mut chunk) {
+                Ok(true) => {
+                    let mut data = std::mem::take(&mut chunk);
+                    if dec.channels == 1 {
+                        data = data.iter().flat_map(|s| [*s, *s]).collect();
+                    }
+                    self.dsp.process(&mut data);
+                    buf.extend_from_slice(&data);
+                    chunk = data;
+                }
+                _ => break,
+            }
+        }
+        let out = mix_equal_power(tail, &buf, spec.channels);
+        // Lo que sobró de la siguiente pista pasa a su propia retención.
+        if buf.len() > out.len() {
+            self.tail = buf.split_off(out.len());
+        }
+        self.status.lock().markers.push_back(Marker { at_frame: self.pushed, index: next, start_frame: 0, rate: dec.rate, dsd: None });
+        self.dec_index = next;
+        self.dec = Some(dec);
+        Some(out)
+    }
+
     fn fail(&mut self, msg: String) {
         self.dec = None;
         self.pending.clear();
+        self.tail.clear();
+        self.eof_after_pending = false;
         self.awaiting_reopen = None;
         self.close_output();
         let mut st = self.status.lock();
@@ -482,6 +603,8 @@ impl Engine {
         let spec = Spec { rate: dec.rate, channels: out_channels(dec.channels), bits: dec.bits };
         let mode = self.current_mode();
         self.pending.clear();
+        self.tail.clear();
+        self.eof_after_pending = false;
         self.awaiting_reopen = None;
         let reuse = self.out.is_some()
             && self.out_spec.map(|s| s.rate == spec.rate && s.channels == spec.channels).unwrap_or(false)
@@ -651,6 +774,8 @@ impl Engine {
             Cmd::Stop => {
                 self.dec = None;
                 self.pending.clear();
+        self.tail.clear();
+        self.eof_after_pending = false;
                 self.awaiting_reopen = None;
                 self.close_output();
                 let mut st = self.status.lock();

@@ -35,6 +35,14 @@ pub struct Settings {
     pub device: Option<String>,
     /// DSD como DoP cuando la salida es exclusiva (si no, se convierte a PCM).
     pub dsd_dop: bool,
+    /// Fundido cruzado entre pistas (no aplica en bit-perfect, DoP ni radio).
+    pub crossfade: bool,
+    /// Duración del fundido, 1–12 s.
+    pub crossfade_secs: f32,
+    /// No fundir pistas consecutivas del mismo álbum (se tocan sin pausa).
+    pub crossfade_skip_album: bool,
+    /// Versión de ID3v2 para MP3/WAV/AIFF/DSD que no tienen etiqueta: "2.3" o "2.4".
+    pub id3_default: String,
     /// Preferencias de la interfaz (pestaña, orden, vista...).
     pub ui: serde_json::Value,
 }
@@ -53,6 +61,10 @@ impl Default for Settings {
             exclusive: false,
             device: None,
             dsd_dop: true,
+            crossfade: false,
+            crossfade_secs: 4.0,
+            crossfade_skip_album: true,
+            id3_default: "2.3".into(),
             ui: serde_json::json!({}),
         }
     }

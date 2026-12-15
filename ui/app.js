@@ -65,7 +65,9 @@ const S = {
 function coverUrl(key) {
   if (!key) return null;
   if (/^https?:\/\//.test(key)) return key;
-  return S.platform === 'windows' ? `http://cover.localhost/${key}` : `cover://localhost/${key}`;
+  // `?v=` obliga a recargar la carátula después de editarla (la ruta es la misma).
+  const v = S.coverBust ? `?v=${S.coverBust}` : '';
+  return S.platform === 'windows' ? `http://cover.localhost/${key}${v}` : `cover://localhost/${key}${v}`;
 }
 function khz(rate, unit = true) {
   const v = rate / 1000;
@@ -206,7 +208,7 @@ function matches(q, ...fields) {
 function render() {
   const main = $('#main');
   let html = '';
-  if (S.nav === 'library') html = S.route ? renderDetail() : renderLibrary();
+  if (S.nav === 'library') html = S.route ? (S.route.type === 'playlist' ? renderPlaylist() : renderDetail()) : renderLibrary();
   else if (S.nav === 'sound') html = renderSound();
   else if (S.nav === 'network') html = renderNetwork();
   else html = renderSettings();
@@ -238,12 +240,14 @@ function header() {
 }
 
 function renderLibrary() {
-  const tabs = `<div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'active' : ''} ${k === 'playlists' ? 'disabled' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</div>`;
+  const tabs = `<div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'active' : ''} " data-act="tab" data-v="${k}">${l}</button>`).join('')}</div>`;
   let body;
   if (!S.lib.tracks.length) {
     body = `<div class="empty-lib"><img src="logo.png" alt=""><h2>Tu biblioteca está vacía</h2>
       <div>${S.scan ? 'Leyendo tus carpetas…' : 'Agrega una carpeta con tu música para empezar.'}</div>
       ${S.scan ? '' : `<button class="btn fill small" data-act="add-folder">${icon('plus')} Agregar carpeta</button>`}</div>`;
+  } else if (S.tab === 'playlists') {
+    body = renderPlaylistsTab();
   } else if (S.tab === 'songs') {
     const list = sortTracks(S.lib.tracks.filter((t) => matches(S.search, t.title, t.artist, t.album) && (!S.rateFilter || rateLabel(t) === S.rateFilter)));
     body = `<div class="grid-wrap"><div class="scroll" id="scroller">${songsTable(list, { art: true })}</div>${azIndex(list.map((t) => t.title))}</div>`;
@@ -256,8 +260,6 @@ function renderLibrary() {
     } else if (S.tab === 'folders') {
       groups = sortGroups(S.folders.filter((f) => matches(S.search, f.title, f.key)));
       sub = (f) => `${f.tracks.length} pistas`;
-    } else if (S.tab === 'playlists') {
-      groups = [];
     } else {
       groups = sortGroups(S.albums.filter((a) => matches(S.search, a.title, a.artist)));
       sub = (a) => esc(a.artist) + (S.sort.startsWith('year') && a.year ? ` · ${a.year}` : '');
@@ -276,7 +278,7 @@ function renderLibrary() {
             ${type !== 'artist' ? `<div class="play-badge" data-act="play-group" data-type="${type}" data-i="${i}">${icon('play')}</div>` : ''}</div>
           <div class="t1 ellipsis">${esc(g.title)}</div><div class="t2 ellipsis">${sub(g)}</div>
         </div>`).join('')}</div></div>${azIndex(groups.map((g) => g.title))}</div>`
-      : `<div class="empty-lib"><div>${S.tab === 'playlists' ? 'Listas de reproducción: próximamente.' : 'Sin resultados.'}</div></div>`;
+      : `<div class="empty-lib"><div>Sin resultados.</div></div>`;
     S.visibleGroups = groups;
   }
   const filterbar = S.rateFilter ? `<div class="filterbar"><button class="chip on" data-act="rate-clear">${icon('wave')} ${esc(S.rateFilter)} ${icon('x')}</button></div>` : '';
@@ -634,6 +636,7 @@ function renderSettings() {
         ${row({ ico: 'gauge', title: 'ReplayGain', sub: 'Normaliza el volumen con las etiquetas de cada archivo.', right: chevronVal(bp ? 'Desactivado' : RG_LABELS[s.replayGain]), act: bp ? '' : 'data-act="pick-rg"' })}
         ${row({ ico: 'wave', title: 'DSD nativo (DoP)', sub: 'Envía DSF/DFF sin convertir a DACs compatibles. Requiere modo exclusivo, sin EQ y volumen al 100 %; si no, se convierte a PCM de alta resolución.', right: toggle(s.dsdDop, 'set-dsd') })}
       </div>
+      ${renderPlaybackSettings()}
     </div>
     <div>
       <div class="section-label">Biblioteca</div>
@@ -643,8 +646,7 @@ function renderSettings() {
       </div>
       <div class="section-label">Acerca de</div>
       <div class="card">
-        ${row({ ico: 'info', title: 'Bandolier HIFI Player', sub: `Versión 1.1 · ${S.platform === 'windows' ? 'Windows' : S.platform === 'linux' ? 'Linux' : S.platform}`, right: '<img src="logo.png" alt="" style="width:38px;height:38px">' })}
-        ${row({ ico: 'doc', title: 'Formatos soportados', sub: 'FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, OGG Vorbis, Opus y DSD (DSF/DFF), más hojas CUE · hasta 32 bit / 384 kHz y DSD256 según el DAC.' })}
+        ${renderAboutRows()}
       </div>
     </div></div></div></section>`;
 }
@@ -708,6 +710,9 @@ function trackMenu(anchor, list, i) {
     { label: 'Reproducir a continuación', icon: 'playNext', run: () => invoke('enqueue', { ids: [t.id], next: true }) },
     { label: 'Agregar a la cola', icon: 'queueAdd', run: () => invoke('enqueue', { ids: [t.id], next: false }) },
     '-',
+    { label: 'Agregar a una lista', icon: 'playlist', run: () => setTimeout(() => addToPlaylistMenu(anchor, [t.id])) },
+    { label: 'Editar etiquetas…', icon: 'edit', run: () => openTagEditor([t]) },
+    '-',
     { label: 'Ir al álbum', icon: 'album', run: () => go({ type: 'album', key: `${t.albumArtist.toLowerCase()}\u0001${t.album.toLowerCase()}` }) },
     { label: 'Ir al artista', icon: 'person', run: () => go({ type: 'artist', key: t.albumArtist.toLowerCase() }) },
     { label: 'Ir a la carpeta', icon: 'folder', run: () => go({ type: 'folder', key: t.folder }) },
@@ -735,7 +740,7 @@ const actions = {
   nav: (el) => {
     if (el.dataset.v === 'network' && S.net.section === 'radio' && !S.net.radio.results && !S.net.radio.loading) setTimeout(() => radioSearch({}, 'Populares'));
     S.nav = el.dataset.v; S.nowPlaying = false; S.volumeOpen = false; if (S.nav === 'library' && S.lastNav === 'library') S.route = null; S.lastNav = S.nav; render(); },
-  tab: (el) => { if (el.dataset.v === 'playlists') return; S.tab = el.dataset.v; S.route = null; saveUi(); render(); },
+  tab: (el) => { S.tab = el.dataset.v; S.route = null; saveUi(); render(); },
   'search-open': () => { S.searchOpen = true; render(); },
   'search-close': () => { S.searchOpen = false; S.search = ''; render(); },
   'sort-menu': (el) => showMenu(el, SORTS.map(([k, l]) => ({ label: l, sel: S.sort === k, run: () => { S.sort = k; saveUi(); render(); } }))),
@@ -757,6 +762,9 @@ const actions = {
     showMenu(el, [
       { label: 'Reproducir a continuación', icon: 'playNext', run: () => invoke('enqueue', { ids, next: true }) },
       { label: 'Agregar a la cola', icon: 'queueAdd', run: () => invoke('enqueue', { ids, next: false }) },
+      { label: 'Agregar a una lista', icon: 'playlist', run: () => setTimeout(() => addToPlaylistMenu(el, ids)) },
+      '-',
+      { label: 'Editar etiquetas…', icon: 'edit', run: () => openTagEditor(g.tracks) },
     ]);
   },
   back: () => { S.route = S.prevRoute || null; S.prevRoute = null; render(); },

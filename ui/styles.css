@@ -291,3 +291,47 @@ input[type=range].white::-webkit-slider-runnable-track { background: linear-grad
 .np-links { display: flex; gap: 10px; margin-top: 16px; justify-content: center; }
 .np-links .chip { color: var(--text-2); }
 .np-links .chip:hover { color: var(--text); }
+
+/* 1.3: listas */
+.pl-tools { display: flex; gap: 12px; padding: 14px var(--pad) 4px; }
+.pl-hint { padding: 14px 6px; font-size: 14px; }
+.pl-table tr.row { cursor: grab; }
+.pl-table tr.dragging { opacity: .4; }
+.pl-table tr.drop-before td { box-shadow: inset 0 2px 0 var(--accent); }
+.pl-table tr.drop-after td { box-shadow: inset 0 -2px 0 var(--accent); }
+.sheet-text { padding: 0 26px 20px; color: var(--text-2); font-size: 16px; line-height: 1.4; }
+.btn.danger { color: #ff6b5e; }
+.btn[disabled] { opacity: .45; cursor: default; }
+.muted { color: var(--text-2); }
+
+/* 1.3: editor de etiquetas */
+.sheet.tag-sheet { width: min(860px, 94vw); max-height: 90vh; }
+.tag-sheet h3 { padding-bottom: 2px; }
+.tag-sub { padding: 0 26px 10px; font-family: var(--mono); font-size: 13px; }
+.tag-tabs { padding: 0 26px; gap: 26px; }
+.tag-tabs .tab { font-size: 17px; }
+.tag-body { overflow-y: auto; padding: 16px 26px 20px; }
+.tag-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px 14px; }
+.tf { display: flex; flex-direction: column; gap: 5px; grid-column: span 3; min-width: 0; }
+.tf.short { grid-column: span 1; }
+.tf.wide { grid-column: span 6; }
+.tf.check { grid-column: span 2; flex-direction: row; align-items: center; gap: 10px; padding-top: 22px; }
+.tf span { color: var(--text-2); font-size: 13px; }
+.tf input, .tf textarea, .raw-row input, .pic select {
+  background: #111; border: 1px solid #333; border-radius: 7px; color: var(--text); font: inherit; font-size: 15px; outline: none; }
+.tf input, .raw-row input { height: 38px; padding: 0 10px; min-width: 0; }
+.tf textarea { padding: 8px 10px; resize: vertical; }
+.tf input:focus, .tf textarea:focus, .raw-row input:focus { border-color: var(--accent); }
+.tf input::placeholder, .tf textarea::placeholder { color: #777; font-style: italic; }
+.tf input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+.pics { display: flex; flex-wrap: wrap; gap: 16px; }
+.pic { width: 150px; display: flex; flex-direction: column; gap: 6px; }
+.pic img { width: 150px; height: 150px; object-fit: cover; border-radius: 6px; background: #111; }
+.pic select { height: 32px; padding: 0 6px; }
+.pic-btns { display: flex; justify-content: flex-end; gap: 4px; }
+.pic-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.raw { display: flex; flex-direction: column; gap: 8px; }
+.raw-row { display: grid; grid-template-columns: 220px 1fr 36px; gap: 8px; align-items: center; }
+.raw-row input:first-child { font-family: var(--mono); font-size: 13px; }
+.card-row.donate .ico { color: #ff7a8a; }
+@media (max-width: 760px) { .tag-grid { grid-template-columns: repeat(2, 1fr); } .tf, .tf.wide { grid-column: span 2; } .tf.short, .tf.check { grid-column: span 1; } }

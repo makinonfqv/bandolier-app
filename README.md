@@ -20,7 +20,11 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 |---|---|
 | Biblioteca | Carpetas, vistas por álbum, artista, canción y carpeta; índice A–Z; orden por título, artista, pistas, año y frecuencia de muestreo; filtro por frecuencia (44,1 kHz, 96 kHz, DSD64…); búsqueda |
 | Reproduciendo | Accesos «Ver álbum» y «Ver artista» |
-| Etiquetas | Limpia títulos "01 - Título" y números de pista repetidos (como en macOS) |
+| Editor de etiquetas | Una o varias pistas a la vez («Varios» cuando difieren): título, artista, álbum, artista del álbum, compositor, género, año, pista/total, disco/total, comentario, letra, BPM, compilación; portadas (agregar, reemplazar, quitar, tipo, exportar) y «Todos los campos» con claves propias (TXXX, Vorbis/APE libres, MP4 `----`). MP3 ID3v1/v2.2/v2.3/v2.4 (conserva la versión; v2.2 se guarda como v2.3; sin ID3v2 se crea v2.3 o v2.4 según Ajustes), FLAC, Ogg, Opus, M4A, WAV, AIFF, APE, WavPack, DSF y DFF. Guardado seguro: se escribe en una copia, se comprueba que el audio sea idéntico y recién entonces se reemplaza el original |
+| Listas de reproducción | Crear, renombrar, duplicar, eliminar; agregar desde el menú de canciones y álbumes; ordenar arrastrando; quitar; reproducir; importar M3U/M3U8 y exportar M3U8 |
+| Fundido cruzado | 1–12 s con curvas de igual potencia (Ajustes › Reproducción). Opción «No fundir pistas del mismo álbum». Si cambia la frecuencia, con DSD nativo o en bit-perfect, se reproduce sin pausa |
+| Licencia | Gratis, sin licencia de pago. Botón «Donar con PayPal» en Ajustes › Acerca de. © 2026 @pipebomb |
+| Lectura de etiquetas | Limpia títulos "01 - Título" y números de pista repetidos (como en macOS) |
 | Formatos | FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, OGG Vorbis, Opus, DSD64–DSD512 (DSF y DFF sin comprimir) |
 | Hojas CUE | Un archivo de álbum completo con su `.cue` aparece como pistas separadas, con gapless exacto entre ellas |
 | DSD | DoP (nativo) con salida exclusiva, sin EQ y volumen al 100 %; si no, conversión a PCM 24 bit (88,2 kHz para DSD64, 176,4 kHz para DSD128+) |
@@ -84,6 +88,8 @@ En Windows nativo también se genera el `.msi`.
 src-tauri/src
 ├── lib.rs              Comandos para la interfaz, escaneo, protocolo cover://
 ├── settings.rs         Ajustes persistentes
+├── tags.rs             Editor de etiquetas (lofty + ID3v2 propio en DSF/DFF), guardado verificado
+├── playlists.rs        Listas (playlists.json) e importación/exportación M3U
 ├── media.rs            Controles multimedia del sistema (MPRIS / SMTC, con souvlaki)
 ├── net/http.rs         Lectura HTTP con saltos (Range) y metadatos ICY
 ├── net/radio.rs        radio-browser.info y favoritas
@@ -98,9 +104,8 @@ src-tauri/src
     ├── dsd.rs          Lector DSF/DFF, DoP y conversión DSD→PCM (FIR por tablas)
     ├── dsp.rs          EQ biquad 10 bandas, preamp, ReplayGain, volumen (f64)
     └── output.rs       Búfer compartido + backends ALSA / WASAPI / cpal (macOS)
-ui/                     index.html, styles.css, app.js, icons.js
+ui/                     index.html, styles.css, app.js, features.js (etiquetas, listas, fundido), icons.js
 ```
 
 ## Próximos pasos
-- Listas de reproducción.
 - Radios HLS (.m3u8) y AAC HE (hoy el AAC se decodifica como AAC-LC).
