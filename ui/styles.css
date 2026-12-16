@@ -32,6 +32,7 @@ svg.i.fill { fill: currentColor; stroke: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 #app { display: grid; grid-template-rows: 1fr auto auto; height: 100vh; }
+body.custom-titlebar #app { grid-template-rows: 32px 1fr auto auto; }
 #main { position: relative; overflow: hidden; min-height: 0; }
 .page { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .scroll { overflow-y: auto; flex: 1; min-height: 0; }
@@ -337,3 +338,17 @@ input[type=range].white::-webkit-slider-runnable-track { background: linear-grad
 @media (max-width: 760px) { .tag-grid { grid-template-columns: repeat(2, 1fr); } .tf, .tf.wide { grid-column: span 2; } .tf.short, .tf.check { grid-column: span 1; } }
 .tag-body .section-label { padding-left: 0; }
 .tf.check { padding-top: 0; }
+
+/* Barra de título propia en Linux, con el aspecto de Windows 11 en modo oscuro. */
+#titlebar { display: flex; align-items: stretch; height: 32px; background: var(--bg); color: #fff; font: 12px/32px "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Ubuntu", system-ui, sans-serif; }
+#titlebar[hidden] { display: none; }
+#titlebar .tb-drag { flex: 1; display: flex; align-items: center; gap: 10px; padding-left: 12px; min-width: 0; }
+#titlebar .tb-drag img { width: 16px; height: 16px; pointer-events: none; }
+#titlebar .tb-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+#titlebar .tb-btn { width: 46px; border: 0; padding: 0; background: transparent; color: #fff; display: flex; align-items: center; justify-content: center; cursor: default; }
+#titlebar .tb-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
+#titlebar .tb-btn:hover { background: rgba(255, 255, 255, 0.0605); }
+#titlebar .tb-btn:active { background: rgba(255, 255, 255, 0.0419); color: rgba(255, 255, 255, 0.786); }
+#titlebar .tb-close:hover { background: #c42b1c; color: #fff; }
+#titlebar .tb-close:active { background: rgba(196, 43, 28, 0.9); color: rgba(255, 255, 255, 0.7); }
+body.window-inactive #titlebar .tb-title, body.window-inactive #titlebar .tb-btn:not(:hover) { color: rgba(255, 255, 255, 0.45); }

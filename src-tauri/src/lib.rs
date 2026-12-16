@@ -531,6 +531,11 @@ pub fn run() {
                 data_dir,
                 scanning: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             });
+            // En Linux la barra de título la dibuja la interfaz (estilo Windows 11 oscuro).
+            #[cfg(target_os = "linux")]
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_decorations(false);
+            }
             media::start(app.handle());
             // Al abrir, busca cambios en segundo plano.
             if !app.state::<AppState>().library.lock().data.folders.is_empty() {

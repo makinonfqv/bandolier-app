@@ -62,7 +62,7 @@ jobs:
 
       - name: Abrir la app instalada (.deb)
         run: |
-          sudo apt-get install -y -qq xvfb imagemagick x11-utils dbus-x11 openbox >/dev/null
+          sudo apt-get install -y -qq xvfb imagemagick x11-utils dbus-x11 openbox xdotool >/dev/null
           Xvfb :99 -screen 0 1440x900x24 & sleep 2
           export DISPLAY=:99
           # Como en un escritorio real: bus de sesión D-Bus y gestor de ventanas.
@@ -75,6 +75,18 @@ jobs:
           import -window root deb-${{ matrix.os }}.png
           kill -0 $PID && echo "La app sigue abierta" || (cat app-deb.log; exit 1)
           xwininfo -root -tree | grep -i bandolier || true
+          # Barra de título propia: mover, maximizar, restaurar y cambiar tamaño desde el borde.
+          W=$(xdotool search --onlyvisible --name "Bandolier HIFI Player" | head -1)
+          geo() { eval $(xdotool getwindowgeometry --shell $W); echo "$1: ${WIDTH}x${HEIGHT} en ${X},${Y}"; }
+          geo "inicial"
+          xdotool mousemove $((X+300)) $((Y+16)) mousedown 1 mousemove $((X+340)) $((Y+56)) sleep 0.3 mousemove $((X+380)) $((Y+96)) mouseup 1; sleep 1; geo "tras arrastrar la barra"
+          xdotool mousemove $((X+WIDTH-69)) $((Y+16)) click 1; sleep 2; geo "tras maximizar"
+          import -window root titlebar-max-${{ matrix.os }}.png
+          eval $(xdotool getwindowgeometry --shell $W)
+          xdotool mousemove $((X+WIDTH-69)) $((Y+16)) click 1; sleep 2; geo "tras restaurar"
+          xdotool mousemove $((X+WIDTH-2)) $((Y+HEIGHT/2)) mousedown 1 mousemove $((X+WIDTH+40)) $((Y+HEIGHT/2)) sleep 0.3 mousemove $((X+WIDTH+80)) $((Y+HEIGHT/2)) mouseup 1; sleep 1; geo "tras estirar el borde derecho"
+          xdotool mousemove $((X+300)) $((Y+16)); sleep 0.5
+          import -window root titlebar-${{ matrix.os }}.png
           python3 -c "import json,os; d=json.load(open(os.path.expanduser('~/.local/share/cl.bandolier.hifiplayer/library.json'))); print('Pistas leídas:', len(d['tracks'])); assert len(d['tracks']) == 3"
           kill $PID
           cat app-deb.log
