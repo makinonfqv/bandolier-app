@@ -10,13 +10,19 @@ on:
         description: Release a probar
         default: v1.3.0
         required: true
+      run_id:
+        description: "(Opcional) ejecución de «Instaladores» cuyos artefactos probar en vez de la release"
+        default: ""
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 env:
   GH_TOKEN: ${{ github.token }}
   TAG: ${{ inputs.tag }}
+  RUN_ID: ${{ inputs.run_id }}
 
 jobs:
   linux:
@@ -27,7 +33,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Descargar instaladores
-        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.deb' -p '*.AppImage' -D pkg && ls -l pkg
+        run: |
+          if [ -n "$RUN_ID" ]; then gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n bandolier-Linux -D pkg
+          else gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.deb' -p '*.AppImage' -D pkg; fi
+          ls -l pkg
 
       - name: Instalar el .deb con apt (debe traer sus dependencias solo)
         run: |
@@ -98,7 +107,10 @@ jobs:
         shell: pwsh
     steps:
       - name: Descargar instaladores
-        run: gh release download "$env:TAG" -R "$env:GITHUB_REPOSITORY" -p '*.msi' -p '*-setup.exe' -D pkg; Get-ChildItem pkg
+        run: |
+          if ($env:RUN_ID) { gh run download $env:RUN_ID -R $env:GITHUB_REPOSITORY -n bandolier-Windows -D pkg }
+          else { gh release download "$env:TAG" -R "$env:GITHUB_REPOSITORY" -p '*.msi' -p '*-setup.exe' -D pkg }
+          Get-ChildItem pkg
 
       - name: Música de prueba
         shell: python
