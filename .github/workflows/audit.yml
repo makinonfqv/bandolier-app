@@ -1,0 +1,27 @@
+# Revisión de vulnerabilidades conocidas en las bibliotecas Rust (base RustSec).
+# Falla si alguna dependencia tiene una vulnerabilidad publicada; los avisos de
+# bibliotecas sin mantenimiento se muestran pero no detienen la compilación.
+name: Vulnerabilidades
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "0 12 * * 1"   # todos los lunes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        working-directory: src-tauri
+        run: cargo audit

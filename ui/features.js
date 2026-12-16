@@ -16,7 +16,7 @@ function newPlaylistId() { return `pl${Date.now().toString(16)}${Math.floor(Math
 
 function promptName(title, initial = '', okLabel = 'Guardar') {
   return new Promise((resolve) => {
-    $('#overlay').innerHTML = `<div class="sheet-back"><div class="sheet" onclick="event.stopPropagation()">
+    $('#overlay').innerHTML = `<div class="sheet-back"><div class="sheet">
       <h3>${esc(title)}</h3>
       <div class="field" style="padding-bottom:18px"><input id="name-input" value="${esc(initial)}" spellcheck="false" maxlength="120"></div>
       <div class="foot"><button class="btn small outline" id="name-cancel">Cancelar</button><button class="btn small fill" id="name-ok">${esc(okLabel)}</button></div></div></div>`;
@@ -35,7 +35,7 @@ function promptName(title, initial = '', okLabel = 'Guardar') {
 
 function confirmSheet(title, text, okLabel) {
   return new Promise((resolve) => {
-    $('#overlay').innerHTML = `<div class="sheet-back"><div class="sheet" onclick="event.stopPropagation()">
+    $('#overlay').innerHTML = `<div class="sheet-back"><div class="sheet">
       <h3>${esc(title)}</h3><div class="sheet-text">${esc(text)}</div>
       <div class="foot"><button class="btn small outline" id="cf-no">Cancelar</button><button class="btn small fill danger" id="cf-yes">${esc(okLabel)}</button></div></div></div>`;
     $('#cf-no').onclick = () => { closeOverlay(); resolve(false); };
@@ -243,7 +243,7 @@ function renderTagEditor() {
     <div class="raw">${ed.raw.map((r, i) => `<div class="raw-row"><input data-raw-key="${i}" value="${esc(r.key)}" spellcheck="false"><input data-raw-val="${i}" value="${esc(r.value)}" spellcheck="false">
       <button class="icon-btn" data-act="tag-raw-del" data-i="${i}">${icon('x')}</button></div>`).join('')}</div>
     <button class="btn small outline" data-act="tag-raw-add" style="margin-top:10px">${icon('plus')} Agregar campo</button>` : '';
-  $('#overlay').innerHTML = `<div class="sheet-back"><div class="sheet tag-sheet" onclick="event.stopPropagation()">
+  $('#overlay').innerHTML = `<div class="sheet-back"><div class="sheet tag-sheet">
     <h3>Editar etiquetas <span class="muted" style="font-size:16px">· ${esc(ed.names)}</span></h3>
     <div class="tag-sub muted">${esc(ed.formats)}${ed.cueSkipped ? ` · ${ed.cueSkipped} pistas de hoja CUE no se editan` : ''}</div>
     ${ed.single ? `<div class="tabs tag-tabs"><button class="tab ${ed.view === 'main' ? 'active' : ''}" data-act="tag-view" data-v="main">Etiquetas</button><button class="tab ${ed.view === 'raw' ? 'active' : ''}" data-act="tag-view" data-v="raw">Todos los campos</button></div>` : ''}

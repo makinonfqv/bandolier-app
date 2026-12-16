@@ -100,7 +100,7 @@ function letterOf(s) {
 function artHtml(key, cls = '') {
   const url = coverUrl(key);
   return url
-    ? `<img src="${url}" loading="lazy" decoding="async" class="${cls}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',innerHTML:icon('note')}))">`
+    ? `<img src="${url}" loading="lazy" decoding="async" class="${cls}" data-fallback="note">`
     : `<div class="ph">${icon('note')}</div>`;
 }
 function deviceLabel() {
@@ -536,7 +536,7 @@ function stationRows(list, kind) {
   const favs = new Set(S.net.favorites.map((f) => f.url));
   const cur = S.status?.track;
   return list.map((st, i) => `<div class="card-row click ${cur && cur.path === st.url ? 'playing' : ''}" data-act="radio-play" data-k="${kind}" data-i="${i}">
-      <div class="st-logo">${st.favicon ? `<img src="${esc(st.favicon)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{innerHTML:icon('radio')}))">` : icon('radio')}</div>
+      <div class="st-logo">${st.favicon ? `<img src="${esc(st.favicon)}" loading="lazy" referrerpolicy="no-referrer" data-fallback="radio">` : icon('radio')}</div>
       <div class="body"><div class="rt ellipsis">${esc(st.name)}</div><div class="rs ellipsis">${esc([st.country, st.tags.split(',').slice(0, 3).join(', ')].filter(Boolean).join(' · '))}</div></div>
       <div class="val"><span class="tech">${esc([st.codec, st.bitrate ? `${st.bitrate} kbps` : ''].filter(Boolean).join(' '))}</span>
       <button class="icon-btn fav ${favs.has(st.url) ? 'on' : ''}" data-act="radio-fav" data-k="${kind}" data-i="${i}" title="Favorita">${icon(favs.has(st.url) ? 'starFill' : 'star')}</button></div></div>`).join('');
@@ -669,7 +669,7 @@ function showMenu(anchor, items) {
 }
 
 function showSheet(title, options, footer = '') {
-  $('#overlay').innerHTML = `<div class="sheet-back" data-act="overlay-close"><div class="sheet" onclick="event.stopPropagation()">
+  $('#overlay').innerHTML = `<div class="sheet-back" data-act="overlay-close"><div class="sheet">
     <h3>${esc(title)}</h3><div class="opts">${options.map((o, i) => `<div class="opt" data-opt="${i}">${o.icon ? icon(o.icon) : ''}<div style="min-width:0"><div class="ellipsis">${esc(o.label)}</div>${o.sub ? `<div class="sub">${esc(o.sub)}</div>` : ''}</div>
       ${o.sel ? `<span class="chk">${icon('seal')}</span>` : ''}${o.remove ? `<button class="icon-btn" data-remove="${i}" style="margin-left:auto">${icon('trash')}</button>` : ''}</div>`).join('')}</div>${footer}</div></div>`;
   $('#overlay').querySelectorAll('[data-opt]').forEach((el) => el.addEventListener('click', (e) => {
@@ -723,6 +723,18 @@ function go(route) {
   S.nav = 'library'; S.route = route; S.nowPlaying = false; render();
   $('.scroll')?.scrollTo(0, 0);
 }
+
+// Imagen que no carga (carátula o logo de radio): se reemplaza por un ícono.
+// Va aquí y no en atributos onerror porque la política de contenido (CSP) no permite código en línea.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img.tagName !== 'IMG' || !img.dataset.fallback) return;
+  const kind = img.dataset.fallback;
+  const el = document.createElement(kind === 'note' ? 'div' : 'span');
+  if (kind === 'note') el.className = 'ph';
+  el.innerHTML = icon(kind);
+  img.replaceWith(el);
+}, true);
 
 // ------------------------------------------------------------------ acciones
 
@@ -871,6 +883,8 @@ const actions = {
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
+  // El fondo de una hoja solo la cierra si se hace clic en el fondo mismo.
+  if (el.classList.contains('sheet-back') && e.target !== el) return;
   const fn = actions[el.dataset.act];
   if (!fn) return;
   if (el.dataset.act === 'play-group' || el.dataset.act === 'track-menu') e.stopPropagation();

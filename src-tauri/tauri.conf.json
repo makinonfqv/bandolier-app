@@ -20,7 +20,19 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: cover: http://cover.localhost https: http:",
+        "connect-src": "ipc: http://ipc.localhost",
+        "font-src": "'self'",
+        "media-src": "'none'",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      }
     }
   },
   "bundle": {
@@ -37,10 +49,16 @@
       "icons/icon.ico"
     ],
     "linux": {
-      "deb": { "depends": ["libasound2"] }
+      "deb": {
+        "depends": [
+          "libasound2"
+        ]
+      }
     },
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser"
+      }
     }
   }
 }
