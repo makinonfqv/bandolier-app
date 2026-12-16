@@ -322,7 +322,7 @@ function renderPlaybackSettings() {
 
 function renderAboutRows() {
   const plat = S.platform === 'windows' ? 'Windows' : S.platform === 'linux' ? 'Linux' : S.platform;
-  return `${row({ ico: 'info', title: 'Bandolier HIFI Player', sub: `Versión 1.3 · ${plat} · Gratis, sin licencia de pago`, right: '<img src="logo.png" alt="" style="width:38px;height:38px">' })}
+  return `${row({ ico: 'info', title: 'Bandolier HIFI Player', sub: `Versión 1.3.1 · ${plat} · Gratis, sin licencia de pago`, right: '<img src="logo.png" alt="" style="width:38px;height:38px">' })}
     ${row({ ico: 'doc', title: 'Formatos soportados', sub: 'FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, OGG Vorbis, Opus y DSD (DSF/DFF), más hojas CUE · hasta 32 bit / 384 kHz y DSD256 según el DAC.' })}
     ${row({ ico: 'heart', title: 'Donar con PayPal', sub: 'Bandolier es gratis. Si te gusta, puedes apoyar su desarrollo con una donación.', right: `<div class="val">${icon('chevronRight')}</div>`, act: 'data-act="donate"', cls: 'donate' })}
     ${row({ ico: 'person', title: 'Créditos', sub: '© 2026 @pipebomb' })}`;
