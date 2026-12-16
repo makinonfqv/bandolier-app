@@ -29,6 +29,7 @@
   const maxBtn = bar.querySelector('.tb-max');
   const syncMax = async () => {
     const m = await win.isMaximized();
+    document.body.classList.toggle('window-maximized', m);
     maxBtn.innerHTML = m ? GLYPH.restore : GLYPH.max;
     maxBtn.title = m ? 'Restaurar' : 'Maximizar';
   };

@@ -352,3 +352,7 @@ input[type=range].white::-webkit-slider-runnable-track { background: linear-grad
 #titlebar .tb-close:hover { background: #c42b1c; color: #fff; }
 #titlebar .tb-close:active { background: rgba(196, 43, 28, 0.9); color: rgba(255, 255, 255, 0.7); }
 body.window-inactive #titlebar .tb-title, body.window-inactive #titlebar .tb-btn:not(:hover) { color: rgba(255, 255, 255, 0.45); }
+/* Borde fino de 1 px como en Windows 11 (se oculta al maximizar). */
+body.custom-titlebar::after { content: ''; position: fixed; inset: 0; border: 1px solid #3c3c3c; pointer-events: none; z-index: 10000; }
+body.custom-titlebar.window-maximized::after, body.custom-titlebar.window-inactive::after { border-color: #2b2b2b; }
+body.custom-titlebar.window-maximized::after { border: 0; }
