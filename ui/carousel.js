@@ -92,7 +92,8 @@ function flowTo(target) {
   let last = performance.now();
   const tick = (now) => {
     // Mismo ritmo en pantallas de 60 y de 120 Hz.
-    const k = 1 - Math.exp(-Math.min(now - last, 50) / 90);
+    // El primer cuadro puede traer una hora anterior a `last`: nunca se avanza en negativo.
+    const k = 1 - Math.exp(-flowClamp(now - last, 0, 50) / 90);
     last = now;
     FLOW.pos += (FLOW.target - FLOW.pos) * k;
     const done = Math.abs(FLOW.target - FLOW.pos) < 0.002;
