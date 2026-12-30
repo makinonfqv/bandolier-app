@@ -43,7 +43,7 @@ const S = {
   queue: { ids: [], current: null, version: -1 },
   nav: 'library',
   tab: 'albums',
-  albumView: 'flow',    // álbumes: 'flow' (carrusel) o 'grid' (cuadrícula)
+  albumView: 'grid',    // álbumes: 'grid' (cuadrícula) o 'flow' (carrusel)
   route: null,          // {type:'album'|'artist'|'folder', key}
   search: '',
   searchOpen: false,
