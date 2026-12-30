@@ -43,6 +43,7 @@ const S = {
   queue: { ids: [], current: null, version: -1 },
   nav: 'library',
   tab: 'albums',
+  albumView: 'flow',    // álbumes: 'flow' (carrusel) o 'grid' (cuadrícula)
   route: null,          // {type:'album'|'artist'|'folder', key}
   search: '',
   searchOpen: false,
@@ -216,6 +217,7 @@ function render() {
   renderNav();
   renderMini();
   if (S.nav === 'sound') bindEq();
+  mountFlow();
   if (S.searchOpen) { const i = $('#search-input'); if (i && document.activeElement !== i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
 }
 
@@ -231,6 +233,7 @@ function header() {
     <div class="actions">
       ${S.searchOpen ? `<div class="search">${icon('search')}<input id="search-input" placeholder="Buscar" value="${esc(S.search)}" spellcheck="false"><button data-act="search-close">${icon('x')}</button></div>`
         : `<button class="icon-btn" data-act="search-open" title="Buscar">${icon('search')}</button>`}
+      ${S.tab === 'albums' && S.lib.tracks.length ? `<button class="icon-btn" data-act="album-view" title="${S.albumView === 'flow' ? 'Ver como cuadrícula' : 'Ver como carrusel'}">${icon(S.albumView === 'flow' ? 'grid' : 'flow')}</button>` : ''}
       <button class="icon-btn" data-act="queue" title="Cola">${icon('list')}</button>
       <button class="icon-btn ${S.rateFilter ? 'on' : ''}" data-act="rate-menu" title="Filtrar por frecuencia de muestreo">${icon('wave')}</button>
       <button class="icon-btn" data-act="sort-menu" title="Ordenar">${icon('sort')}</button>
@@ -271,15 +274,16 @@ function renderLibrary() {
       sub = (g) => `${base(g)} · <span class="tech">${[...g.rates].sort((x, y) => order(y) - order(x)).join(' · ')}</span>`;
     }
     const type = S.tab === 'artists' ? 'artist' : S.tab === 'folders' ? 'folder' : 'album';
+    S.visibleGroups = groups;
+    const flow = type === 'album' && S.albumView === 'flow';
     body = groups.length
-      ? `<div class="grid-wrap"><div class="scroll" id="scroller"><div class="grid">${groups.map((g, i) => `
+      ? flow ? renderFlow(groups, sub) : `<div class="grid-wrap"><div class="scroll" id="scroller"><div class="grid">${groups.map((g, i) => `
         <div class="cell ${cls}" data-act="open" data-type="${type}" data-i="${i}" data-letter="${letterOf(g.title)}">
           <div class="art">${artHtml(g.cover)}${type === 'folder' ? `<div class="folder-badge">${icon('folderFill')}</div>` : ''}
             ${type !== 'artist' ? `<div class="play-badge" data-act="play-group" data-type="${type}" data-i="${i}">${icon('play')}</div>` : ''}</div>
           <div class="t1 ellipsis">${esc(g.title)}</div><div class="t2 ellipsis">${sub(g)}</div>
         </div>`).join('')}</div></div>${azIndex(groups.map((g) => g.title))}</div>`
       : `<div class="empty-lib"><div>Sin resultados.</div></div>`;
-    S.visibleGroups = groups;
   }
   const filterbar = S.rateFilter ? `<div class="filterbar"><button class="chip on" data-act="rate-clear">${icon('wave')} ${esc(S.rateFilter)} ${icon('x')}</button></div>` : '';
   return `<section class="page">${header()}${tabs}${filterbar}${body}</section>`;
@@ -783,7 +787,13 @@ const actions = {
   'goto-artist': (el) => { S.prevRoute = S.route; S.route = { type: 'artist', key: el.dataset.v }; render(); },
   'play-all': () => { const g = currentGroup(); if (g) invoke('play', { ids: g.tracks.map((t) => t.id), index: 0 }); },
   'shuffle-all': () => { const g = currentGroup(); if (g) invoke('play_shuffled', { ids: g.tracks.map((t) => t.id) }); },
+  ...flowActions,
   az: (el) => {
+    if (flowActive()) {
+      const i = FLOW.groups.findIndex((g) => letterOf(g.title) === el.dataset.v);
+      if (i >= 0) flowTo(i);
+      return;
+    }
     const target = document.querySelector(`#scroller [data-letter="${el.dataset.v}"]`);
     if (target) target.scrollIntoView({ block: 'start' });
   },
@@ -937,7 +947,7 @@ async function addFolder() {
 }
 async function rescan() { await invoke('rescan'); S.scan = { done: 0, total: 0 }; render(); }
 
-function saveUi() { invoke('update_settings', { patch: { ui: { tab: S.tab, sort: S.sort, rateFilter: S.rateFilter || null } } }).then((s) => { S.settings = s; }); }
+function saveUi() { invoke('update_settings', { patch: { ui: { tab: S.tab, sort: S.sort, rateFilter: S.rateFilter || null, albumView: S.albumView } } }).then((s) => { S.settings = s; }); }
 
 // ------------------------------------------------------------------ estado en vivo
 
@@ -954,6 +964,7 @@ function refreshStatus() {
         // No re-renderizar mientras se arrastra un control.
         if (!document.querySelector('.vtrack[style], :active')) render(); else renderMini();
       } else renderMini();
+      if (flowActive()) drawFlow(); // el vinilo gira solo mientras suena
       document.querySelectorAll('.tracks tr.row').forEach((r) => {
         const t = (S.visibleTracks || [])[+r.dataset.i];
         r.classList.toggle('playing', !!t && t.id === st.track?.id);
@@ -1005,6 +1016,7 @@ async function init() {
   const ui = S.settings.ui || {};
   if (ui.tab) S.tab = ui.tab;
   if (ui.sort) S.sort = ui.sort;
+  if (ui.albumView) S.albumView = ui.albumView;
   if (ui.rateFilter) S.rateFilter = ui.rateFilter;
   await loadLibrary();
   invoke('radio_favorites').then((f) => { S.net.favorites = f; });
