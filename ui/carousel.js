@@ -133,13 +133,27 @@ function bindFlow(el) {
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  // Rueda del mouse (un salto grande por muesca) y trackpad (muchos pasos chicos, en
+  // cualquier eje): abajo o derecha avanza, arriba o izquierda retrocede.
+  let wheel = null;
   el.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) return; // pellizco de zoom
     e.preventDefault();
     const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     const delta = e.deltaMode ? raw * 33 : raw;
+    if (!delta) return;
+    if (!wheel) wheel = { from: Math.round(FLOW.target), sum: 0 };
+    wheel.sum += delta;
     flowTo(FLOW.target + flowClamp(delta / 100, -1, 1));
     clearTimeout(wheelTimer);
-    wheelTimer = setTimeout(() => { if (el.isConnected) flowTo(Math.round(FLOW.target)); }, 140);
+    wheelTimer = setTimeout(() => {
+      const { from, sum } = wheel;
+      wheel = null;
+      if (!el.isConnected) return;
+      // Un gesto corto o una muesca suave también pasa un álbum, en vez de volver al mismo.
+      const to = Math.round(FLOW.target);
+      flowTo(to === from && Math.abs(sum) >= 4 ? from + Math.sign(sum) : to);
+    }, 140);
   }, { passive: false });
 }
 
