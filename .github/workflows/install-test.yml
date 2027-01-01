@@ -49,10 +49,11 @@ jobs:
         run: |
           python3 - <<'EOF'
           import math, os, struct, wave
-          base = os.path.expanduser("~/Música/Artista de Prueba/Álbum de Prueba")
-          os.makedirs(base, exist_ok=True)
+          base = os.path.expanduser("~/Música/Artista de Prueba")
           for n, f in enumerate([440, 554, 659], 1):
-              with wave.open(os.path.join(base, f"{n:02d} Tono {f} Hz.wav"), "wb") as w:
+              album = os.path.join(base, f"Álbum {n}")
+              os.makedirs(album, exist_ok=True)
+              with wave.open(os.path.join(album, f"{n:02d} Tono {f} Hz.wav"), "wb") as w:
                   w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
                   w.writeframes(b"".join(struct.pack("<hh", s, s) for s in (int(8000 * math.sin(2 * math.pi * f * i / 44100)) for i in range(44100 * 3))))
           d = os.path.expanduser("~/.local/share/cl.bandolier.hifiplayer")
@@ -87,6 +88,14 @@ jobs:
           xdotool mousemove $((X+WIDTH-2)) $((Y+HEIGHT/2)) mousedown 1 mousemove $((X+WIDTH+40)) $((Y+HEIGHT/2)) sleep 0.3 mousemove $((X+WIDTH+80)) $((Y+HEIGHT/2)) mouseup 1; sleep 1; geo "tras estirar el borde derecho"
           xdotool mousemove $((X+300)) $((Y+16)); sleep 0.5
           import -window root titlebar-${{ matrix.os }}.png
+          # Carrusel de álbumes: cambiar de vista con el botón del encabezado y avanzar con la rueda.
+          eval $(xdotool getwindowgeometry --shell $W)
+          xdotool mousemove $((X+WIDTH-221)) $((Y+75)) click 1; sleep 2
+          import -window root carrusel-1-${{ matrix.os }}.png
+          xdotool mousemove $((X+WIDTH/2)) $((Y+HEIGHT/2-60)) click 5; sleep 2
+          import -window root carrusel-2-${{ matrix.os }}.png
+          SETTINGS=~/.local/share/cl.bandolier.hifiplayer/settings.json
+          grep -q '"albumView": *"flow"' $SETTINGS && echo "La vista elegida quedó guardada" || (cat $SETTINGS; exit 1)
           python3 -c "import json,os; d=json.load(open(os.path.expanduser('~/.local/share/cl.bandolier.hifiplayer/library.json'))); print('Pistas leídas:', len(d['tracks'])); assert len(d['tracks']) == 3"
           kill $PID
           cat app-deb.log
@@ -128,10 +137,11 @@ jobs:
         shell: python
         run: |
           import math, os, struct, wave
-          base = os.path.expanduser("~/Music/Artista de Prueba/Álbum de Prueba")
-          os.makedirs(base, exist_ok=True)
+          base = os.path.expanduser("~/Music/Artista de Prueba")
           for n, f in enumerate([440, 554, 659], 1):
-              with wave.open(os.path.join(base, f"{n:02d} Tono {f} Hz.wav"), "wb") as w:
+              album = os.path.join(base, f"Álbum {n}")
+              os.makedirs(album, exist_ok=True)
+              with wave.open(os.path.join(album, f"{n:02d} Tono {f} Hz.wav"), "wb") as w:
                   w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
                   w.writeframes(b"".join(struct.pack("<hh", s, s) for s in (int(8000 * math.sin(2 * math.pi * f * i / 44100)) for i in range(44100 * 3))))
           d = os.path.join(os.environ["APPDATA"], "cl.bandolier.hifiplayer")
@@ -176,6 +186,9 @@ jobs:
           "El instalador .exe terminó con código $($p.ExitCode)"
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Bandolier HIFI Player\*.exe" | Where-Object Name -notmatch 'uninstall' | Select-Object -First 1
           if (-not $exe) { "No se encontró la app instalada"; exit 1 }
+          # Abrir con el carrusel como última vista elegida.
+          $cfg = "$env:APPDATA\cl.bandolier.hifiplayer\settings.json"
+          [System.IO.File]::WriteAllText($cfg, '{"ui":{"tab":"albums","albumView":"flow"}}')
           $app = Start-Process $exe.FullName -PassThru
           Start-Sleep 20
           if ($app.HasExited) { "La app se cerró con código $($app.ExitCode)"; exit 1 }

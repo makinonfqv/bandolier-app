@@ -29,7 +29,7 @@ Mismo diseño que la versión macOS (negro, acento dorado, ruta de señal siempr
 
 | Área | Estado |
 |---|---|
-| Biblioteca | Carpetas, vistas por álbum, artista, canción y carpeta; índice A–Z; orden por título, artista, pistas, año y frecuencia de muestreo; filtro por frecuencia (44,1 kHz, 96 kHz, DSD64…); búsqueda |
+| Biblioteca | Carpetas, vistas por álbum (cuadrícula o carrusel con vinilo), artista, canción y carpeta; índice A–Z; orden por título, artista, pistas, año y frecuencia de muestreo; filtro por frecuencia (44,1 kHz, 96 kHz, DSD64…); búsqueda |
 | Reproduciendo | Accesos «Ver álbum» y «Ver artista» |
 | Editor de etiquetas | Una o varias pistas a la vez («Varios» cuando difieren): título, artista, álbum, artista del álbum, compositor, género, año, pista/total, disco/total, comentario, letra, BPM, compilación; portadas (agregar, reemplazar, quitar, tipo, exportar) y «Todos los campos» con claves propias (TXXX, Vorbis/APE libres, MP4 `----`). MP3 ID3v1/v2.2/v2.3/v2.4 (conserva la versión; v2.2 se guarda como v2.3; sin ID3v2 se crea v2.3 o v2.4 según Ajustes), FLAC, Ogg, Opus, M4A, WAV, AIFF, APE, WavPack, DSF y DFF. Guardado seguro: se escribe en una copia, se comprueba que el audio sea idéntico y recién entonces se reemplaza el original |
 | Listas de reproducción | Crear, renombrar, duplicar, eliminar; agregar desde el menú de canciones y álbumes; ordenar arrastrando; quitar; reproducir; importar M3U/M3U8 y exportar M3U8 |
